@@ -8,7 +8,7 @@ Zero-PII operational handoff covering the live **v1 Read-Only** environments dep
 
 | Environment | Purpose | Frontend URL | API Proxy URL |
 | :--- | :--- | :--- | :--- |
-| **AYOAH Go Production** | Private internal operations (`info@ayoahgo.com` Google Workspace) | `https://ayoah-balance-portal-prod.pages.dev` | `https://ayoah-balance-portal-prod-proxy.muhammad-essam811.workers.dev` |
+| **AYOAH Go Production** | Private internal operations (`info@ayoahgo.com` Google Workspace) | `https://ayoah-balance-portal-prod.pages.dev` | `https://ayoah-balance-portal-prod.pages.dev/api` (same-origin Pages Function) |
 | **Portfolio Sandbox** | Public Zero-PII showcase (synthetic Google Sheets, 1-click Demo Login) | `https://3ssaamm.github.io/ayoah-balance-portal/` | `https://ayoah-balance-portal-sandbox-proxy.muhammad-essam811.workers.dev` |
 | **Source Repository** | Monorepo (`gas-backend`, `worker-proxy`, `web`, `shared`) | `https://github.com/3ssaamm/ayoah-balance-portal` | — |
 
@@ -18,10 +18,10 @@ Zero-PII operational handoff covering the live **v1 Read-Only** environments dep
 
 ## Postponed Checklist for Next Quota
 
-1. **Connect Hostinger Custom Subdomains (`ayoahtransportation.com`)**
+1. **Connect Hostinger Custom Subdomain (`ayoahtransportation.com`)**
    - Point `portal.ayoahtransportation.com` (CNAME) to Cloudflare Pages project `ayoah-balance-portal-prod` (`ayoah-balance-portal-prod.pages.dev`).
-   - Add Cloudflare Worker Custom Domain / route `api.ayoahtransportation.com` pointing to `ayoah-balance-portal-prod-proxy` to bypass any regional `*.workers.dev` ISP throttling.
-   - Rebuild/redeploy Production frontend with `VITE_API_BASE_URL=https://api.ayoahtransportation.com` and verify `ALLOWED_ORIGINS` covers `https://portal.ayoahtransportation.com`.
+   - Because Production already uses the same-origin Cloudflare Pages Function at `/api` (`https://portal.ayoahtransportation.com/api`), an external `api.ayoahtransportation.com` domain is optional and there is zero `*.workers.dev` dependency.
+   - Verify `ALLOWED_ORIGINS` covers `https://portal.ayoahtransportation.com` (the Pages Function also permits its own request origin automatically).
 
 2. **Rotate Owner Password & Provision Admin / Ops Staff**
    - Sign in at `https://ayoah-balance-portal-prod.pages.dev` using `info@ayoahgo.com` and rotate the initial temporary Owner password.
