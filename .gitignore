@@ -15,7 +15,9 @@ coverage/
 .env.*.local
 gas-backend/.clasp.json
 gas-backend/.clasp.*.json
+gas-backend/src/LocalProdBootstrap.js
 worker-proxy/wrangler.toml
+worker-proxy/wrangler.*.toml
 worker-proxy/.dev.vars
 
 # OS & Editor

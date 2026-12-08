@@ -376,12 +376,23 @@ function refreshPortalIndexAndCache(config, forceFullRebuild) {
     }
   }
 
-  var discoveredMonths = config.dailyBalanceBaseFolderId
-    ? _scanDailyBalanceMonthsFromDrive(config.dailyBalanceBaseFolderId)
-    : [];
-  var discoveredWeeks = config.weeklyReportsFolderId
-    ? _scanWeeklyReportsFromDrive(config.weeklyReportsFolderId, existingWeeklyById)
-    : [];
+  var warnings = [];
+  var discoveredMonths = [];
+  if (config.dailyBalanceBaseFolderId) {
+    try {
+      discoveredMonths = _scanDailyBalanceMonthsFromDrive(config.dailyBalanceBaseFolderId);
+    } catch (e) {
+      warnings.push("DailyBalanceFolder inaccessible: " + e.message);
+    }
+  }
+  var discoveredWeeks = [];
+  if (config.weeklyReportsFolderId) {
+    try {
+      discoveredWeeks = _scanWeeklyReportsFromDrive(config.weeklyReportsFolderId, existingWeeklyById);
+    } catch (e) {
+      warnings.push("WeeklyReportsFolder inaccessible: " + e.message);
+    }
+  }
 
   var existingRollups = readFleetRollupCacheRows(ssAdmin);
   var syncPlan = planIncrementalRollupSync(discoveredMonths, existingRollups, Boolean(forceFullRebuild));
@@ -471,13 +482,17 @@ function refreshPortalIndexAndCache(config, forceFullRebuild) {
   }, 15000);
 
   var newCacheVersion = bumpCacheVersion();
+  if (warnings.length > 0 && typeof Logger !== "undefined" && Logger.log) {
+    Logger.log("Portal sync warnings: " + warnings.join(" | "));
+  }
   return {
     indexedMonths: discoveredMonths.length,
     indexedWeeks: discoveredWeeks.length,
     reParsedMonths: syncPlan.monthsToParse.length,
     cachedRollupDays: allRollupRows.length,
     cacheVersion: newCacheVersion,
-    refreshedAt: nowIso
+    refreshedAt: nowIso,
+    warnings: warnings
   };
 }
 
