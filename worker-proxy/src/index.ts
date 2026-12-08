@@ -107,7 +107,7 @@ export async function handleWorkerRequest(
   if (request.method === "GET") {
     const url = new URL(request.url);
     if (url.searchParams.get("action") === "health") {
-      const upstream = await fetchImpl(`${env.GAS_EXEC_URL}?action=health`, {
+      const upstream = await fetchImpl(`${String(env.GAS_EXEC_URL || "").trim()}?action=health`, {
         method: "GET",
         redirect: "follow"
       });
@@ -169,10 +169,10 @@ export async function handleWorkerRequest(
     payload: body.payload || {},
     token: bearerToken || undefined,
     forceRefresh,
-    proxySecret: env.PROXY_SECRET
+    proxySecret: String(env.PROXY_SECRET || "").trim()
   };
 
-  const upstreamResp = await fetchImpl(env.GAS_EXEC_URL, {
+  const upstreamResp = await fetchImpl(String(env.GAS_EXEC_URL || "").trim(), {
     method: "POST",
     headers: { "Content-Type": "text/plain;charset=utf-8" },
     body: JSON.stringify(upstreamBody),
