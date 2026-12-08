@@ -1,3 +1,4 @@
+// Production v1 clean sync verified
 /**
  * AdminSetup.js
  * One-time workspace bootstrap & user provisioning utilities run from the Apps Script Editor.
