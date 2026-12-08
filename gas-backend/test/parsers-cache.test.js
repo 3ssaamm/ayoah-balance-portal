@@ -139,4 +139,46 @@ describe("Cache.js — Chunked CacheService & Incremental Rollup Planner", () =>
     expect(plan.unchangedRows).toHaveLength(1);
     expect(plan.unchangedRows[0].monthKey).toBe("2026-11");
   });
+
+  it("normalizes Google Sheets auto-parsed Date objects in DriveIndex & FleetRollupCache", () => {
+    const fakeSsAdmin = {
+      getSheetByName: (name) => {
+        if (name === "DriveIndex") {
+          return {
+            getLastRow: () => 2,
+            getRange: () => ({
+              getValues: () => [[
+                "daily_month",
+                new Date("2026-12-01T05:00:00Z"),
+                "December 2026",
+                "file_123",
+                new Date("2026-12-01T05:00:00Z"),
+                "",
+                "2026-12-07T12:00:00Z",
+                "2026-12-07T12:00:00Z"
+              ]]
+            })
+          };
+        }
+        return {
+          getLastRow: () => 2,
+          getRange: () => ({
+            getValues: () => [[
+              new Date("2026-12-01T05:00:00Z"),
+              "file_123",
+              "2026-12-07T12:00:00Z",
+              new Date("2026-12-03T05:00:00Z"),
+              1200, 300, 800, 40, 20, 100
+            ]]
+          })
+        };
+      }
+    };
+    const idx = cacheMod.readDriveIndex(fakeSsAdmin);
+    expect(idx[0].key).toBe("2026-12");
+    expect(idx[0].periodStart).toBe("2026-12-01");
+    const roll = cacheMod.readFleetRollupCacheRows(fakeSsAdmin);
+    expect(roll[0].monthKey).toBe("2026-12");
+    expect(roll[0].isoDate).toBe("2026-12-03");
+  });
 });
