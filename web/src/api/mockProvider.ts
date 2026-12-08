@@ -1,0 +1,608 @@
+import type {
+  ActiveWeekSnapshot,
+  AdvanceRow,
+  ApiEnvelope,
+  AuditLogEntry,
+  AuthUser,
+  DailyAnomalyType,
+  DailyBalanceDriverSummary,
+  DailyBalanceMonthMeta,
+  DailyBalanceMonthResponse,
+  DailyBalanceRow,
+  DriveIndexEntry,
+  DriverPayslipDetail,
+  DriverPromoRecord,
+  FleetOverviewResponse,
+  LoanRecord,
+  LoansAndPromosResponse,
+  LoginResponse,
+  PayslipDailyItem,
+  PayslipDeductionItem,
+  PortalAction,
+  RollupPoint,
+  SystemHealthResponse,
+  WeeklyPayrollMeta,
+  WeeklyPayrollResponse,
+  WeeklySettingsRow
+} from "@shared/types/api";
+
+const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+interface MockDriverSeed {
+  name: string;
+  startDate: string | null;
+  rate: number;
+  promoPayments: [string | null, string | null, string | null, string | null];
+  isTiered?: boolean;
+  override?: number | null;
+  refund?: number;
+  loanDeduction?: number;
+}
+
+// 100% synthetic roster — zero real AYOAH names or numbers
+const MOCK_DRIVERS: MockDriverSeed[] = [
+  { name: "Marcus Vance", startDate: "2026-11-23", rate: 0.95, promoPayments: ["2026-11-28", "2026-12-05", null, null] },
+  { name: "Elena Rostova", startDate: "2026-11-30", rate: 0.95, promoPayments: ["2026-12-05", null, null, null], refund: 45 },
+  { name: "Devon Brooks", startDate: "2026-08-10", rate: 0.90, promoPayments: ["2026-08-15", "2026-08-22", "2026-08-29", "2026-09-05"], loanDeduction: 150 },
+  { name: "Nadia Al-Mansoor", startDate: "2026-06-01", rate: 0.90, promoPayments: [null, null, null, null] },
+  { name: "Carlos Mendez", startDate: "2026-11-16", rate: 0.95, promoPayments: ["2026-11-21", "2026-11-28", "2026-12-05", null], loanDeduction: 100 },
+  { name: "Priya Nair", startDate: "2026-09-14", rate: 0.90, promoPayments: ["2026-09-19", "2026-09-26", "2026-10-03", "2026-10-10"] },
+  { name: "Jordan Blake", startDate: "2026-07-06", rate: 0.90, promoPayments: [null, null, null, null], override: 0.92 },
+  { name: "Sofia Morales", startDate: "2026-05-18", rate: 0.85, promoPayments: [null, null, null, null], isTiered: true },
+  { name: "Tariq Hassan", startDate: "2026-10-12", rate: 0.90, promoPayments: ["2026-10-17", "2026-10-24", null, null], loanDeduction: 75 },
+  { name: "Hannah Sterling", startDate: null, rate: 0.90, promoPayments: [null, null, null, null] }
+];
+
+const MONTHS_META: DailyBalanceMonthMeta[] = [
+  { monthKey: "2026-12", label: "December 2026", year: 2026, month: 12, fileName: "December - Drivers Daily Balance", modifiedTime: "2026-12-07T22:15:00Z" },
+  { monthKey: "2026-11", label: "November 2026", year: 2026, month: 11, fileName: "November - Drivers Daily Balance", modifiedTime: "2026-11-30T23:40:00Z" },
+  { monthKey: "2026-10", label: "October 2026", year: 2026, month: 10, fileName: "October - Drivers Daily Balance", modifiedTime: "2026-10-31T23:55:00Z" }
+];
+
+const WEEKS_META: WeeklyPayrollMeta[] = [
+  { weekKey: "2026-12-06_wk", label: "2026-11-30 to 2026-12-06", fileName: "AYOAH Weekly Payroll 11-30 to 12-06", payPeriodStart: "2026-11-30", payPeriodEnd: "2026-12-06", saturdayStamp: "2026-12-12", modifiedTime: "2026-12-07T18:10:00Z" },
+  { weekKey: "2026-11-29_wk", label: "2026-11-23 to 2026-11-29", fileName: "AYOAH Weekly Payroll 11-23 to 11-29", payPeriodStart: "2026-11-23", payPeriodEnd: "2026-11-29", saturdayStamp: "2026-12-05", modifiedTime: "2026-11-30T16:40:00Z" }
+];
+
+function buildSyntheticMonthRows(monthMeta: DailyBalanceMonthMeta): DailyBalanceRow[] {
+  const days = monthMeta.month === 12 ? 7 : monthMeta.month === 11 ? 30 : 31;
+  const rows: DailyBalanceRow[] = [];
+  const weekdayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+  for (let day = 1; day <= days; day++) {
+    const mm = monthMeta.month < 10 ? `0${monthMeta.month}` : `${monthMeta.month}`;
+    const dd = day < 10 ? `0${day}` : `${day}`;
+    const isoDate = `${monthMeta.year}-${mm}-${dd}`;
+    const dt = new Date(monthMeta.year, monthMeta.month - 1, day, 12, 0, 0);
+    const rawDateLabel = `${weekdayNames[dt.getDay()]}, ${dd}`;
+
+    for (let idx = 0; idx < MOCK_DRIVERS.length; idx++) {
+      // Vary active drivers slightly per day
+      if ((day + idx) % 5 === 0) continue;
+      const drv = MOCK_DRIVERS[idx];
+      const seed = monthMeta.month * 37 + day * 19 + idx * 13;
+      const grossFare = round2(210 + (seed % 230) + (idx === 7 ? 80 : 0));
+      const tolls = round2(8 + (seed % 22));
+      const hours = round2(6.5 + ((seed % 5) * 0.5));
+      const trips = (monthMeta.month === 12 && day === 4 && idx === 3) ? 0 : 9 + (seed % 11);
+      // Inject 1 realistic high-cash / negative-balance anomaly for QA & visibility
+      const isAnomalyHighCash = monthMeta.month === 12 && day === 5 && idx === 1;
+      const cash = isAnomalyHighCash ? round2(grossFare * 0.94) : round2(grossFare * (0.1 + ((seed % 4) * 0.05)));
+      const creditDebit = (day + idx) % 7 === 0 ? 15 : 0;
+
+      const priceNoToll = round2(grossFare - tolls);
+      const effRate = drv.override ?? (drv.isTiered ? 0.85 : drv.rate);
+      const balance = round2(priceNoToll * effRate + tolls - cash + creditDebit);
+      const anomalies: DailyAnomalyType[] = [];
+      if (balance < 0) anomalies.push("NEGATIVE_BALANCE");
+      if (grossFare > 0 && cash > grossFare * 0.7) anomalies.push("HIGH_CASH_RATIO");
+      if (hours > 0 && trips === 0) anomalies.push("ZERO_TRIP_HOURS");
+
+      rows.push({
+        isoDate,
+        rawDateLabel,
+        driver: drv.name,
+        grossFare,
+        hours,
+        driverAvgPerHour: hours > 0 ? round2(grossFare / hours) : 0,
+        cph: hours > 0 ? round2(trips / hours) : 0,
+        trips,
+        cash,
+        tolls,
+        creditDebit,
+        balance,
+        anomalies
+      });
+    }
+  }
+  return rows;
+}
+
+const ALL_MONTH_ROWS: Record<string, DailyBalanceRow[]> = {
+  "2026-10": buildSyntheticMonthRows(MONTHS_META[2]),
+  "2026-11": buildSyntheticMonthRows(MONTHS_META[1]),
+  "2026-12": buildSyntheticMonthRows(MONTHS_META[0])
+};
+
+function buildDailyMonthResponse(monthKey?: string): DailyBalanceMonthResponse {
+  const month = MONTHS_META.find((m) => m.monthKey === monthKey) || MONTHS_META[0];
+  const rows = ALL_MONTH_ROWS[month.monthKey] || [];
+
+  const drvMap = new Map<string, DailyBalanceDriverSummary>();
+  let grossFare = 0, hours = 0, trips = 0, cash = 0, tolls = 0, creditDebit = 0, balance = 0, anomalyCount = 0;
+
+  for (const r of rows) {
+    grossFare += r.grossFare;
+    hours += r.hours;
+    trips += r.trips;
+    cash += r.cash;
+    tolls += r.tolls;
+    creditDebit += r.creditDebit;
+    balance += r.balance;
+    if (r.anomalies.length > 0) anomalyCount++;
+
+    const cur = drvMap.get(r.driver) || {
+      driver: r.driver, daysWorked: 0, grossFare: 0, hours: 0, trips: 0, cash: 0, tolls: 0, creditDebit: 0, balance: 0, avgPerHour: 0
+    };
+    cur.daysWorked += 1;
+    cur.grossFare = round2(cur.grossFare + r.grossFare);
+    cur.hours = round2(cur.hours + r.hours);
+    cur.trips += r.trips;
+    cur.cash = round2(cur.cash + r.cash);
+    cur.tolls = round2(cur.tolls + r.tolls);
+    cur.creditDebit = round2(cur.creditDebit + r.creditDebit);
+    cur.balance = round2(cur.balance + r.balance);
+    cur.avgPerHour = cur.hours > 0 ? round2(cur.grossFare / cur.hours) : 0;
+    drvMap.set(r.driver, cur);
+  }
+
+  const driverSummaries = Array.from(drvMap.values()).sort((a, b) => a.driver.localeCompare(b.driver));
+  const totCredit = round2(grossFare);
+  const totCash = round2(cash);
+  const totBal = round2(balance);
+
+  return {
+    month,
+    availableMonths: MONTHS_META,
+    drivers: driverSummaries.map((d) => d.driver),
+    rows,
+    driverSummaries,
+    totals: {
+      grossFare: totCredit,
+      hours: round2(hours),
+      trips,
+      cash: totCash,
+      tolls: round2(tolls),
+      creditDebit: round2(creditDebit),
+      balance: totBal,
+      fleetCommission: round2(totCredit - totCash - totBal),
+      anomalyCount
+    }
+  };
+}
+
+function buildWeeklyPayrollResponse(weekKey?: string): WeeklyPayrollResponse {
+  const week = WEEKS_META.find((w) => w.weekKey === weekKey) || WEEKS_META[0];
+  const start = week.payPeriodStart || "2026-11-30";
+  const end = week.payPeriodEnd || "2026-12-06";
+
+  const combinedRows = [...(ALL_MONTH_ROWS["2026-11"] || []), ...(ALL_MONTH_ROWS["2026-12"] || [])].filter(
+    (r) => r.isoDate >= start && r.isoDate <= end
+  );
+
+  const advances: AdvanceRow[] = week.weekKey === WEEKS_META[0].weekKey
+    ? [
+        { driverName: "Marcus Vance", amount: 200, fee: 6, totalDeduction: 206 },
+        { driverName: "Tariq Hassan", amount: 150, fee: 4.5, totalDeduction: 154.5 }
+      ]
+    : [{ driverName: "Devon Brooks", amount: 180, fee: 5.4, totalDeduction: 185.4 }];
+
+  const advByDriver = new Map<string, number>();
+  for (const a of advances) {
+    advByDriver.set(a.driverName, round2((advByDriver.get(a.driverName) || 0) + a.totalDeduction));
+  }
+
+  const settingsRows: WeeklySettingsRow[] = MOCK_DRIVERS.map((drv) => {
+    const drvDaily = combinedRows.filter((r) => r.driver === drv.name);
+    const gross = round2(drvDaily.reduce((s, r) => s + r.grossFare, 0));
+    const tolls = round2(drvDaily.reduce((s, r) => s + r.tolls, 0));
+    const priceNoToll = round2(gross - tolls);
+    const cash = round2(drvDaily.reduce((s, r) => s + r.cash, 0));
+    const cd = round2(drvDaily.reduce((s, r) => s + r.creditDebit, 0));
+
+    let sysRate = drv.rate;
+    if (drv.isTiered && priceNoToll > 1000) {
+      sysRate = Math.round((((1000 * 0.8 + (priceNoToll - 1000) * 0.9) / priceNoToll) * 10000)) / 10000;
+    } else if (drv.isTiered) {
+      sysRate = 0.8;
+    }
+
+    const effectiveRate = drv.override ?? sysRate;
+    const driverPay = round2(priceNoToll * effectiveRate);
+    const driverTotal = round2(driverPay + tolls);
+    const refunds = drv.refund || 0;
+    const loanDed = drv.loanDeduction || 0;
+    const advDed = advByDriver.get(drv.name) || 0;
+    const driverBalance = round2(driverTotal - cash + cd + refunds - advDed - loanDed);
+    const companyFee = round2(gross - driverTotal);
+    const usedCount = drv.promoPayments.filter(Boolean).length;
+
+    return {
+      driverName: drv.name,
+      grossFare: gross,
+      tolls,
+      priceNoToll,
+      systemRate: sysRate,
+      driverPay,
+      driverTotal,
+      cashCollected: cash,
+      creditsDebits: cd,
+      refundsAdditions: refunds,
+      loanDeduction: loanDed,
+      driverBalance,
+      companyFee,
+      promoPaymentsTaken: drv.isTiered ? "Tiered 80/90%" : drv.rate === 0.95 ? `Active (${usedCount}/4)` : "Standard (90%)",
+      manualOverridePct: drv.override ?? null,
+      effectiveRate
+    };
+  });
+
+  const totGross = round2(settingsRows.reduce((s, r) => s + r.grossFare, 0));
+  const totTolls = round2(settingsRows.reduce((s, r) => s + r.tolls, 0));
+  const totPrice = round2(settingsRows.reduce((s, r) => s + r.priceNoToll, 0));
+  const totPay = round2(settingsRows.reduce((s, r) => s + r.driverPay, 0));
+
+  return {
+    week,
+    availableWeeks: WEEKS_META,
+    settingsRows,
+    settingsTotals: {
+      grossFare: totGross,
+      tolls: totTolls,
+      priceNoToll: totPrice,
+      weightedRate: totPrice > 0 ? Math.round((totPay / totPrice) * 10000) / 10000 : 0,
+      driverPay: totPay,
+      driverTotal: round2(settingsRows.reduce((s, r) => s + r.driverTotal, 0)),
+      cashCollected: round2(settingsRows.reduce((s, r) => s + r.cashCollected, 0)),
+      creditsDebits: round2(settingsRows.reduce((s, r) => s + r.creditsDebits, 0)),
+      refundsAdditions: round2(settingsRows.reduce((s, r) => s + r.refundsAdditions, 0)),
+      loanDeduction: round2(settingsRows.reduce((s, r) => s + r.loanDeduction, 0)),
+      driverBalance: round2(settingsRows.reduce((s, r) => s + r.driverBalance, 0)),
+      companyFee: round2(settingsRows.reduce((s, r) => s + r.companyFee, 0)),
+      overrideCount: settingsRows.filter((r) => r.manualOverridePct !== null).length
+    },
+    advances,
+    advancesTotals: {
+      amount: round2(advances.reduce((s, a) => s + a.amount, 0)),
+      fee: round2(advances.reduce((s, a) => s + a.fee, 0)),
+      totalDeduction: round2(advances.reduce((s, a) => s + a.totalDeduction, 0))
+    }
+  };
+}
+
+function buildDriverPayslip(weekKey: string | undefined, driverName: string): DriverPayslipDetail {
+  const payWeek = buildWeeklyPayrollResponse(weekKey);
+  const row = payWeek.settingsRows.find((r) => r.driverName === driverName) || payWeek.settingsRows[0];
+  const start = payWeek.week.payPeriodStart || "2026-11-30";
+  const end = payWeek.week.payPeriodEnd || "2026-12-06";
+
+  const rawDaily = [...(ALL_MONTH_ROWS["2026-11"] || []), ...(ALL_MONTH_ROWS["2026-12"] || [])]
+    .filter((r) => r.driver === row.driverName && r.isoDate >= start && r.isoDate <= end)
+    .sort((a, b) => a.isoDate.localeCompare(b.isoDate));
+
+  const dailyItems: PayslipDailyItem[] = rawDaily.map((r) => {
+    const pNoToll = round2(r.grossFare - r.tolls);
+    const dPay = round2(pNoToll * row.effectiveRate);
+    const dTot = round2(dPay + r.tolls);
+    return {
+      isoDate: r.isoDate,
+      dayLabel: r.rawDateLabel,
+      trips: r.trips,
+      grossFare: r.grossFare,
+      tolls: r.tolls,
+      priceNoToll: pNoToll,
+      driverPay: dPay,
+      driverTotal: dTot,
+      cash: r.cash,
+      creditDebit: r.creditDebit,
+      balance: r.balance
+    };
+  });
+
+  const drvAdvances = payWeek.advances.filter((a) => a.driverName === row.driverName);
+  const advAmt = round2(drvAdvances.reduce((s, a) => s + a.amount, 0));
+  const advFee = round2(drvAdvances.reduce((s, a) => s + a.fee, 0));
+
+  const deductions: PayslipDeductionItem[] = [];
+  if (row.cashCollected !== 0) deductions.push({ label: "Cash Collected", category: "cash", amount: -Math.abs(row.cashCollected) });
+  if (row.creditsDebits !== 0) deductions.push({ label: "Credits & Debits", category: "credit_debit", amount: row.creditsDebits });
+  if (advAmt > 0) deductions.push({ label: "Cash Advances", category: "advance", amount: -Math.abs(advAmt) });
+  if (advFee > 0) deductions.push({ label: "Advance Fee (3%)", category: "advance_fee", amount: -Math.abs(advFee) });
+  if (row.loanDeduction > 0) deductions.push({ label: "Loan Installment Deduction", category: "loan", amount: -Math.abs(row.loanDeduction) });
+  if (row.refundsAdditions !== 0) deductions.push({ label: "Refunds / Additions", category: "refund", amount: row.refundsAdditions });
+
+  return {
+    week: payWeek.week,
+    driverName: row.driverName,
+    activeRate: row.effectiveRate,
+    isOverride: row.manualOverridePct !== null,
+    promoPaymentsTaken: row.promoPaymentsTaken,
+    dailyItems,
+    summary: {
+      trips: dailyItems.reduce((s, d) => s + d.trips, 0),
+      grossFare: row.grossFare,
+      tolls: row.tolls,
+      priceNoToll: row.priceNoToll,
+      driverPay: row.driverPay,
+      driverTotal: row.driverTotal,
+      cashCollected: row.cashCollected,
+      creditsDebits: row.creditsDebits,
+      refundsAdditions: row.refundsAdditions,
+      advancesAmount: advAmt,
+      advancesFee: advFee,
+      loanDeduction: row.loanDeduction,
+      driverBalance: row.driverBalance,
+      companyFee: row.companyFee
+    },
+    deductions
+  };
+}
+
+function buildLedgersResponse(): LoansAndPromosResponse {
+  const loans: LoanRecord[] = [
+    { loanId: "loan_1", driverName: "Devon Brooks", loanDate: "2026-10-05", totalLoan: 1200, weeklyInstallment: 150, paidSoFar: 750, lastPaymentDate: "2026-12-05", lastPaymentAmount: 150, remainingBalance: 450, repaymentPct: 62.5, status: "active", eligibleNextSaturday: true },
+    { loanId: "loan_2", driverName: "Carlos Mendez", loanDate: "2026-11-02", totalLoan: 800, weeklyInstallment: 100, paidSoFar: 300, lastPaymentDate: "2026-12-05", lastPaymentAmount: 100, remainingBalance: 500, repaymentPct: 37.5, status: "active", eligibleNextSaturday: true },
+    { loanId: "loan_3", driverName: "Tariq Hassan", loanDate: "2026-11-18", totalLoan: 600, weeklyInstallment: 75, paidSoFar: 150, lastPaymentDate: "2026-12-05", lastPaymentAmount: 75, remainingBalance: 450, repaymentPct: 25, status: "active", eligibleNextSaturday: true },
+    { loanId: "loan_4", driverName: "Jordan Blake", loanDate: "2026-12-08", totalLoan: 500, weeklyInstallment: 100, paidSoFar: 0, lastPaymentDate: null, lastPaymentAmount: 0, remainingBalance: 500, repaymentPct: 0, status: "active", eligibleNextSaturday: false },
+    { loanId: "loan_5", driverName: "Nadia Al-Mansoor", loanDate: "2026-08-01", totalLoan: 900, weeklyInstallment: 150, paidSoFar: 900, lastPaymentDate: "2026-09-19", lastPaymentAmount: 150, remainingBalance: 0, repaymentPct: 100, status: "paid_off", eligibleNextSaturday: false },
+    { loanId: "loan_6", driverName: "Priya Nair", loanDate: "2026-09-01", totalLoan: 450, weeklyInstallment: 150, paidSoFar: 450, lastPaymentDate: "2026-10-03", lastPaymentAmount: 150, remainingBalance: 0, repaymentPct: 100, status: "paid_off", eligibleNextSaturday: false }
+  ];
+
+  const promos: DriverPromoRecord[] = MOCK_DRIVERS.map((d) => {
+    const used = d.promoPayments.filter(Boolean).length;
+    const promoStatus = d.isTiered
+      ? "TIERED_80_90"
+      : !d.startDate
+        ? "MISSING_START_DATE"
+        : d.rate === 0.95
+          ? "ACTIVE_PROMO_95"
+          : used >= 4
+            ? "STANDARD_90"
+            : "EXPIRED_90";
+    return {
+      driverName: d.name,
+      startDate: d.startDate,
+      payments: d.promoPayments,
+      paymentsUsed: used,
+      promoStatus,
+      activeRate: d.rate,
+      isTiered: Boolean(d.isTiered),
+      missingStartDate: !d.startDate
+    };
+  });
+
+  return {
+    refSaturday: "2026-12-12",
+    loans,
+    loanSummary: {
+      totalIssued: 4450,
+      totalPaid: 2550,
+      totalOutstanding: 1900,
+      activeCount: 4,
+      paidOffCount: 2
+    },
+    promos,
+    promoSummary: {
+      totalDrivers: promos.length,
+      activePromoCount: promos.filter((p) => p.promoStatus === "ACTIVE_PROMO_95").length,
+      standardCount: promos.filter((p) => p.promoStatus === "STANDARD_90" || p.promoStatus === "EXPIRED_90").length,
+      tieredCount: promos.filter((p) => p.isTiered).length,
+      missingStartDateCount: promos.filter((p) => p.missingStartDate).length
+    }
+  };
+}
+
+function buildFleetOverviewResponse(): FleetOverviewResponse {
+  const byDayMap = new Map<string, RollupPoint>();
+  const monthlySeries: RollupPoint[] = [];
+
+  for (const mMeta of [...MONTHS_META].reverse()) {
+    const rows = ALL_MONTH_ROWS[mMeta.monthKey] || [];
+    const dayMap = new Map<string, RollupPoint>();
+    for (const r of rows) {
+      const d = dayMap.get(r.isoDate) || {
+        period: r.isoDate, label: r.isoDate.slice(5),
+        totalCredit: 0, cashCollected: 0, driversTotalBalance: 0, trips: 0, hoursWorked: 0, fleetCommission: 0
+      };
+      d.totalCredit = round2(d.totalCredit + r.grossFare);
+      d.cashCollected = round2(d.cashCollected + r.cash);
+      d.driversTotalBalance = round2(d.driversTotalBalance + r.balance);
+      d.trips += r.trips;
+      d.hoursWorked = round2(d.hoursWorked + r.hours);
+      d.fleetCommission = round2(d.totalCredit - d.cashCollected - d.driversTotalBalance);
+      dayMap.set(r.isoDate, d);
+    }
+    const mDays = Array.from(dayMap.values()).sort((a, b) => a.period.localeCompare(b.period));
+    mDays.forEach((pt) => byDayMap.set(pt.period, pt));
+
+    const mCredit = round2(mDays.reduce((s, d) => s + d.totalCredit, 0));
+    const mCash = round2(mDays.reduce((s, d) => s + d.cashCollected, 0));
+    const mBal = round2(mDays.reduce((s, d) => s + d.driversTotalBalance, 0));
+    monthlySeries.push({
+      period: mMeta.monthKey,
+      label: mMeta.label.slice(0, 3) + " " + mMeta.year,
+      totalCredit: mCredit,
+      cashCollected: mCash,
+      driversTotalBalance: mBal,
+      trips: mDays.reduce((s, d) => s + d.trips, 0),
+      hoursWorked: round2(mDays.reduce((s, d) => s + d.hoursWorked, 0)),
+      fleetCommission: round2(mCredit - mCash - mBal)
+    });
+  }
+
+  const dailySeries = Array.from(byDayMap.values()).sort((a, b) => a.period.localeCompare(b.period));
+  const totalCredit = round2(monthlySeries.reduce((s, m) => s + m.totalCredit, 0));
+  const cashCollected = round2(monthlySeries.reduce((s, m) => s + m.cashCollected, 0));
+  const driversTotalBalance = round2(monthlySeries.reduce((s, m) => s + m.driversTotalBalance, 0));
+  const fleetCommission = round2(totalCredit - cashCollected - driversTotalBalance);
+  const totalTrips = monthlySeries.reduce((s, m) => s + m.trips, 0);
+  const totalHours = round2(monthlySeries.reduce((s, m) => s + m.hoursWorked, 0));
+
+  const yearlySeries: RollupPoint[] = [
+    { period: "2026", label: "2026", totalCredit, cashCollected, driversTotalBalance, trips: totalTrips, hoursWorked: totalHours, fleetCommission }
+  ];
+
+  const latestWeek = buildWeeklyPayrollResponse(WEEKS_META[0].weekKey);
+  const activeWeekSnapshot: ActiveWeekSnapshot = {
+    weekKey: latestWeek.week.weekKey,
+    label: latestWeek.week.label,
+    payPeriodStart: latestWeek.week.payPeriodStart,
+    payPeriodEnd: latestWeek.week.payPeriodEnd,
+    driverCount: latestWeek.settingsRows.length,
+    totalGrossFare: latestWeek.settingsTotals.grossFare,
+    totalDriverBalance: latestWeek.settingsTotals.driverBalance,
+    totalCompanyFee: latestWeek.settingsTotals.companyFee,
+    totalAdvances: latestWeek.advancesTotals.totalDeduction,
+    totalLoanDeductions: latestWeek.settingsTotals.loanDeduction
+  };
+
+  const oct = monthlySeries[0];
+  const nov = monthlySeries[1];
+
+  return {
+    kpis: {
+      totalCredit,
+      cashCollected,
+      driversTotalBalance,
+      fleetCommission,
+      totalTrips,
+      totalHours,
+      activeLoansOutstanding: 1900,
+      activeLoansCount: 4,
+      creditDeltaPct: oct && nov ? round2(((nov.totalCredit - oct.totalCredit) / oct.totalCredit) * 100) : null,
+      commissionDeltaPct: oct && nov ? round2((((nov.fleetCommission || 0) - (oct.fleetCommission || 0)) / (oct.fleetCommission || 1)) * 100) : null,
+      tripsDeltaPct: oct && nov ? round2(((nov.trips - oct.trips) / oct.trips) * 100) : null
+    },
+    dailySeries,
+    monthlySeries,
+    yearlySeries,
+    activeWeekSnapshot,
+    freshness: {
+      lastIndexedAt: "2026-12-07T22:20:00Z",
+      monthsIndexed: MONTHS_META.length,
+      weeksIndexed: WEEKS_META.length,
+      latestDailyDate: dailySeries[dailySeries.length - 1]?.period || null,
+      activeMonthUpdatedAt: MONTHS_META[0].modifiedTime,
+      source: "incremental_daily_balance"
+    }
+  };
+}
+
+function buildSystemHealthResponse(): SystemHealthResponse {
+  const driveIndex: DriveIndexEntry[] = [
+    ...MONTHS_META.map((m) => ({
+      kind: "daily_month" as const,
+      key: m.monthKey,
+      label: m.label,
+      fileIdMasked: "...m" + m.monthKey.slice(-2) + "9x",
+      periodStart: `${m.monthKey}-01`,
+      periodEnd: null,
+      modifiedTime: m.modifiedTime,
+      indexedAt: "2026-12-07T22:20:00Z"
+    })),
+    ...WEEKS_META.map((w) => ({
+      kind: "weekly_payroll" as const,
+      key: w.weekKey,
+      label: w.label,
+      fileIdMasked: "..." + w.weekKey.slice(0, 6),
+      periodStart: w.payPeriodStart,
+      periodEnd: w.payPeriodEnd,
+      modifiedTime: w.modifiedTime,
+      indexedAt: "2026-12-07T22:20:00Z"
+    }))
+  ];
+
+  const recentAuditLog: AuditLogEntry[] = [
+    { timestamp: "2026-12-07T22:20:04Z", email: "demo.ops@ayoah-sandbox.local", role: "admin", action: "refreshIndex", status: "success", meta: "Rebuilt DriveIndex & cleared cache" },
+    { timestamp: "2026-12-07T21:55:11Z", email: "ops.lead@ayoah-sandbox.local", role: "ops", action: "login", status: "success", meta: "Signed in" },
+    { timestamp: "2026-12-07T20:14:42Z", email: "unknown@external.test", role: "unknown", action: "login", status: "denied", meta: "Invalid credentials" }
+  ];
+
+  return {
+    environment: "mock",
+    timezone: "America/New_York",
+    lastIndexedAt: "2026-12-07T22:20:00Z",
+    cacheVersion: "v1765146000",
+    driveIndex,
+    rollupStats: {
+      monthsCached: MONTHS_META.length,
+      daysAggregated: 68,
+      yearsCovered: [2026]
+    },
+    recentAuditLog
+  };
+}
+
+const DEMO_USER: AuthUser = {
+  userId: "sandbox_admin",
+  email: "demo.ops@ayoah-sandbox.local",
+  displayName: "AYOAH Demo Admin",
+  role: "admin"
+};
+
+export async function handleMockRequest<T>(
+  action: PortalAction,
+  payload: Record<string, unknown> = {}
+): Promise<ApiEnvelope<T>> {
+  const meta = {
+    cached: action !== "refreshIndex" && action !== "systemHealth",
+    generatedAt: new Date().toISOString(),
+    env: "mock" as const
+  };
+
+  if (action === "login") {
+    const email = String(payload.email || "").trim().toLowerCase();
+    const pass = String(payload.password || "");
+    if (!email || !pass) {
+      return { ok: false, error: { code: "INVALID_CREDENTIALS", message: "Enter email and password." }, meta };
+    }
+    const role = email.includes("ops") ? "ops" : email.includes("owner") ? "owner" : "admin";
+    const resp: LoginResponse = {
+      token: `mock_tok_${role}_2026`,
+      expiresAt: new Date(Date.now() + 8 * 3600 * 1000).toISOString(),
+      user: { userId: `mock_${role}`, email, displayName: role === "ops" ? "Ops Coordinator" : "Portal Admin", role }
+    };
+    return { ok: true, data: resp as unknown as T, meta };
+  }
+
+  if (action === "demoLogin") {
+    const resp: LoginResponse = {
+      token: "mock_tok_admin_2026",
+      expiresAt: new Date(Date.now() + 8 * 3600 * 1000).toISOString(),
+      user: DEMO_USER
+    };
+    return { ok: true, data: resp as unknown as T, meta };
+  }
+
+  if (action === "me") {
+    return { ok: true, data: { user: DEMO_USER, expiresAt: new Date(Date.now() + 8 * 3600 * 1000).toISOString() } as unknown as T, meta };
+  }
+
+  if (action === "overview") return { ok: true, data: buildFleetOverviewResponse() as unknown as T, meta };
+  if (action === "dailyMonths") return { ok: true, data: MONTHS_META as unknown as T, meta };
+  if (action === "dailyBalance") return { ok: true, data: buildDailyMonthResponse(payload.monthKey as string | undefined) as unknown as T, meta };
+  if (action === "payrollWeeks") return { ok: true, data: WEEKS_META as unknown as T, meta };
+  if (action === "payrollWeek") return { ok: true, data: buildWeeklyPayrollResponse(payload.weekKey as string | undefined) as unknown as T, meta };
+  if (action === "driverPayslip") return { ok: true, data: buildDriverPayslip(payload.weekKey as string | undefined, String(payload.driverName || "Marcus Vance")) as unknown as T, meta };
+  if (action === "ledgers") return { ok: true, data: buildLedgersResponse() as unknown as T, meta };
+  if (action === "systemHealth") return { ok: true, data: buildSystemHealthResponse() as unknown as T, meta };
+  if (action === "refreshIndex") {
+    return {
+      ok: true,
+      data: { indexedMonths: 3, indexedWeeks: 2, reParsedMonths: 1, cachedRollupDays: 68, cacheVersion: "v" + Date.now(), refreshedAt: new Date().toISOString() } as unknown as T,
+      meta: { ...meta, cached: false }
+    };
+  }
+
+  return { ok: false, error: { code: "BAD_REQUEST", message: `Unknown action: ${action}` }, meta };
+}

@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+*/node_modules/
+
+# Build & Test Outputs
+dist/
+*/dist/
+coverage/
+.vite/
+*.tsbuildinfo
+
+# Environment & Secrets (NEVER commit)
+.env
+.env.local
+.env.*.local
+gas-backend/.clasp.json
+gas-backend/.clasp.*.json
+worker-proxy/wrangler.toml
+worker-proxy/.dev.vars
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+*.log

@@ -1,0 +1,463 @@
+/**
+ * Cache.js
+ * Chunked CacheService wrapper (defeats Apps Script's 100KB key ceiling) +
+ * Incremental DriveIndex & FleetRollupCache manager (eliminates Total-Balance-Report dependency).
+ */
+
+var _cCfg = typeof ADMIN_TABS !== "undefined" ? { ADMIN_TABS: ADMIN_TABS, PORTAL_TIMEZONE: PORTAL_TIMEZONE } : require("./Config");
+var _cLock = typeof withScriptLock === "function" ? { withScriptLock: withScriptLock, getAdminSpreadsheet: getAdminSpreadsheet } : require("./LockAndAudit");
+var _cParse = typeof extractMonthAndYearFromFile === "function"
+  ? {
+      extractMonthAndYearFromFile: extractMonthAndYearFromFile,
+      parseDailySummaryGrid: parseDailySummaryGrid,
+      parseFlexibleDateObj: parseFlexibleDateObj,
+      dateObjToIso: dateObjToIso,
+      getSaturdayOfDateObj: getSaturdayOfDateObj,
+      roundToTwo: roundToTwo
+    }
+  : require("./Parsers");
+
+var DEFAULT_CHUNK_SIZE = 90000; // Safely below Apps Script 100KB CacheService per-key cap
+
+function getCacheVersion(propsOverride) {
+  if (propsOverride) return String(propsOverride.PORTAL_CACHE_VERSION || "v1");
+  if (typeof PropertiesService === "undefined") return "v1";
+  return PropertiesService.getScriptProperties().getProperty("PORTAL_CACHE_VERSION") || "v1";
+}
+
+function bumpCacheVersion(propsOverride) {
+  var next = "v" + Date.now();
+  if (propsOverride) {
+    propsOverride.PORTAL_CACHE_VERSION = next;
+    return next;
+  }
+  if (typeof PropertiesService !== "undefined") {
+    PropertiesService.getScriptProperties().setProperty("PORTAL_CACHE_VERSION", next);
+  }
+  return next;
+}
+
+/**
+ * Splits large JSON payloads across indexed CacheService keys when > chunkSize.
+ */
+function cachePutChunked(cache, key, valueObj, ttlSec, chunkSize) {
+  if (!cache) return false;
+  var ttl = typeof ttlSec === "number" ? ttlSec : 1800;
+  var limit = typeof chunkSize === "number" ? chunkSize : DEFAULT_CHUNK_SIZE;
+  var json = JSON.stringify(valueObj);
+
+  if (json.length <= limit) {
+    cache.put(key, JSON.stringify({ chunked: false, data: valueObj }), ttl);
+    return true;
+  }
+
+  var chunks = [];
+  for (var i = 0; i < json.length; i += limit) {
+    chunks.push(json.slice(i, i + limit));
+  }
+  var batch = {};
+  batch[key] = JSON.stringify({ chunked: true, count: chunks.length });
+  for (var c = 0; c < chunks.length; c++) {
+    batch[key + "__" + c] = chunks[c];
+  }
+  if (typeof cache.putAll === "function") {
+    cache.putAll(batch, ttl);
+  } else {
+    var keys = Object.keys(batch);
+    for (var k = 0; k < keys.length; k++) {
+      cache.put(keys[k], batch[keys[k]], ttl);
+    }
+  }
+  return true;
+}
+
+/**
+ * Reads and reassembles chunked payloads from CacheService.
+ */
+function cacheGetChunked(cache, key) {
+  if (!cache) return null;
+  var raw = cache.get(key);
+  if (!raw) return null;
+  try {
+    var manifest = JSON.parse(raw);
+    if (!manifest.chunked) {
+      return manifest.data;
+    }
+    var partKeys = [];
+    for (var i = 0; i < manifest.count; i++) {
+      partKeys.push(key + "__" + i);
+    }
+    var partsMap = typeof cache.getAll === "function" ? cache.getAll(partKeys) : null;
+    var joined = "";
+    for (var j = 0; j < partKeys.length; j++) {
+      var chunk = partsMap ? partsMap[partKeys[j]] : cache.get(partKeys[j]);
+      if (typeof chunk !== "string") return null; // Partial eviction -> cache miss
+      joined += chunk;
+    }
+    return JSON.parse(joined);
+  } catch (e) {
+    return null;
+  }
+}
+
+function getScriptCacheSafe() {
+  if (typeof CacheService !== "undefined" && CacheService.getScriptCache) {
+    return CacheService.getScriptCache();
+  }
+  return null;
+}
+
+/**
+ * Reads DriveIndex rows from _Portal_Admin -> DriveIndex.
+ */
+function readDriveIndex(ssAdmin) {
+  var sheet = ssAdmin.getSheetByName(_cCfg.ADMIN_TABS.DRIVE_INDEX);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, 8).getValues();
+  return values.map(function (r) {
+    return {
+      kind: String(r[0] || "").trim(),
+      key: String(r[1] || "").trim(),
+      label: String(r[2] || "").trim(),
+      fileId: String(r[3] || "").trim(),
+      periodStart: String(r[4] || "").trim() || null,
+      periodEnd: String(r[5] || "").trim() || null,
+      modifiedTime: String(r[6] || "").trim(),
+      indexedAt: String(r[7] || "").trim()
+    };
+  }).filter(function (item) { return Boolean(item.fileId); });
+}
+
+/**
+ * Reads cached daily fleet rollup rows from _Portal_Admin -> FleetRollupCache.
+ */
+function readFleetRollupCacheRows(ssAdmin) {
+  var sheet = ssAdmin.getSheetByName(_cCfg.ADMIN_TABS.FLEET_ROLLUP_CACHE);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, 10).getValues();
+  return values.map(function (r) {
+    return {
+      monthKey: String(r[0] || "").trim(),
+      fileId: String(r[1] || "").trim(),
+      modifiedTime: String(r[2] || "").trim(),
+      isoDate: String(r[3] || "").trim(),
+      totalCredit: Number(r[4] || 0),
+      cashCollected: Number(r[5] || 0),
+      driversTotalBalance: Number(r[6] || 0),
+      trips: Number(r[7] || 0),
+      hoursWorked: Number(r[8] || 0),
+      fleetCommission: r[9] === "" || r[9] === null ? null : Number(r[9])
+    };
+  }).filter(function (row) { return Boolean(row.isoDate); });
+}
+
+function _findSummarySheetInMonthlyFile(ss) {
+  var sheets = ss.getSheets();
+  for (var i = 0; i < sheets.length; i++) {
+    var n = sheets[i].getName().trim().toLowerCase();
+    if (n === "summary" || n === "drivers daily balance") return sheets[i];
+  }
+  for (var j = 0; j < sheets.length; j++) {
+    var n2 = sheets[j].getName().trim().toLowerCase();
+    if (n2.indexOf("summary") !== -1 && n2.indexOf("weekly") === -1 && n2.indexOf("angel") === -1) {
+      return sheets[j];
+    }
+  }
+  return null;
+}
+
+function _scanDailyBalanceMonthsFromDrive(baseFolderId) {
+  var discovered = [];
+  var baseFolder = DriveApp.getFolderById(baseFolderId);
+
+  function walkFolder(folder, parentName) {
+    var folderName = folder.getName();
+    var files = folder.getFilesByType(MimeType.GOOGLE_SHEETS);
+    while (files.hasNext()) {
+      var file = files.next();
+      var meta = _cParse.extractMonthAndYearFromFile(file.getName(), folderName || parentName);
+      if (meta) {
+        discovered.push({
+          kind: "daily_month",
+          key: meta.monthKey,
+          label: meta.label,
+          fileId: file.getId(),
+          fileName: file.getName(),
+          periodStart: meta.monthKey + "-01",
+          periodEnd: null,
+          modifiedTime: file.getLastUpdated().toISOString()
+        });
+      }
+    }
+    var subFolders = folder.getFolders();
+    while (subFolders.hasNext()) {
+      walkFolder(subFolders.next(), folderName);
+    }
+  }
+
+  walkFolder(baseFolder, "");
+  discovered.sort(function (a, b) { return b.key.localeCompare(a.key); });
+  return discovered;
+}
+
+function _extractWeeklyPeriodMeta(ss, file) {
+  var payables = ss.getSheetByName("AYOAH GO Drivers — payables");
+  if (!payables) {
+    var sheets = ss.getSheets();
+    for (var i = 0; i < sheets.length; i++) {
+      var n = sheets[i].getName().toLowerCase();
+      if (n.indexOf("payable") !== -1 || n.indexOf("ayoah") !== -1) {
+        payables = sheets[i];
+        break;
+      }
+    }
+  }
+
+  var startIso = null;
+  var endIso = null;
+  if (payables && payables.getLastRow() >= 1) {
+    var topGrid = payables.getRange(1, 1, Math.min(8, payables.getLastRow()), Math.min(8, payables.getLastColumn())).getValues();
+    for (var r = 0; r < topGrid.length; r++) {
+      for (var c = 0; c < topGrid[r].length; c++) {
+        var cellText = String(topGrid[r][c] || "");
+        var match = cellText.match(/(\d{1,4}[\/\-]\d{1,2}[\/\-]\d{1,4})\s*[\s\-\u2013\u2014to]+\s*(\d{1,4}[\/\-]\d{1,2}[\/\-]\d{1,4})/i);
+        if (match) {
+          var s = _cParse.parseFlexibleDateObj(match[1]);
+          var e = _cParse.parseFlexibleDateObj(match[2]);
+          if (s && e) {
+            startIso = _cParse.dateObjToIso(s);
+            endIso = _cParse.dateObjToIso(e);
+            break;
+          }
+        }
+      }
+      if (startIso) break;
+    }
+  }
+
+  var modIso = file.getLastUpdated().toISOString();
+  var satIso = null;
+  if (endIso) {
+    var endObj = _cParse.parseFlexibleDateObj(endIso);
+    var dayOfWeek = endObj.getDay();
+    var daysToSunday = (7 - dayOfWeek) % 7;
+    var sat = new Date(endObj.getFullYear(), endObj.getMonth(), endObj.getDate() + daysToSunday + 6, 12, 0, 0, 0);
+    satIso = _cParse.dateObjToIso(sat);
+  }
+
+  return {
+    periodStart: startIso,
+    periodEnd: endIso,
+    saturdayStamp: satIso,
+    label: startIso && endIso ? (startIso + " to " + endIso) : file.getName(),
+    modifiedTime: modIso
+  };
+}
+
+function _scanWeeklyReportsFromDrive(weeklyFolderId, existingWeeklyById) {
+  var discovered = [];
+  var folder = DriveApp.getFolderById(weeklyFolderId);
+
+  function walkWeekly(f) {
+    var files = f.getFilesByType(MimeType.GOOGLE_SHEETS);
+    while (files.hasNext()) {
+      var file = files.next();
+      var fileId = file.getId();
+      var modIso = file.getLastUpdated().toISOString();
+      var cached = existingWeeklyById[fileId];
+
+      if (cached && cached.modifiedTime === modIso) {
+        discovered.push(cached);
+        continue;
+      }
+
+      var ss = SpreadsheetApp.openById(fileId);
+      // Only include spreadsheets that look like AYOAH weekly payroll sheets
+      if (!ss.getSheetByName("Settings") && !ss.getSheetByName("PaySlip")) {
+        continue;
+      }
+      var meta = _extractWeeklyPeriodMeta(ss, file);
+      var key = (meta.periodEnd || modIso.slice(0, 10)) + "_" + fileId.slice(0, 6);
+      discovered.push({
+        kind: "weekly_payroll",
+        key: key,
+        label: meta.label,
+        fileId: fileId,
+        periodStart: meta.periodStart,
+        periodEnd: meta.periodEnd,
+        modifiedTime: modIso
+      });
+    }
+    var sub = f.getFolders();
+    while (sub.hasNext()) walkWeekly(sub.next());
+  }
+
+  walkWeekly(folder);
+  discovered.sort(function (a, b) {
+    var da = a.periodEnd || a.modifiedTime;
+    var db = b.periodEnd || b.modifiedTime;
+    return db.localeCompare(da);
+  });
+  return discovered;
+}
+
+/**
+ * Pure helper computing which monthly files need re-parsing vs keeping cached rollup rows.
+ */
+function planIncrementalRollupSync(discoveredMonths, existingRollupRows, forceFullRebuild) {
+  var byMonth = {};
+  for (var i = 0; i < existingRollupRows.length; i++) {
+    var r = existingRollupRows[i];
+    if (!byMonth[r.monthKey]) byMonth[r.monthKey] = [];
+    byMonth[r.monthKey].push(r);
+  }
+
+  var unchangedRows = [];
+  var monthsToParse = [];
+
+  for (var m = 0; m < discoveredMonths.length; m++) {
+    var dm = discoveredMonths[m];
+    var cachedRows = byMonth[dm.key] || [];
+    var isFresh = !forceFullRebuild &&
+      cachedRows.length > 0 &&
+      cachedRows[0].fileId === dm.fileId &&
+      cachedRows[0].modifiedTime === dm.modifiedTime;
+
+    if (isFresh) {
+      unchangedRows = unchangedRows.concat(cachedRows);
+    } else {
+      monthsToParse.push(dm);
+    }
+  }
+
+  return { unchangedRows: unchangedRows, monthsToParse: monthsToParse };
+}
+
+/**
+ * Incrementally refreshes DriveIndex and FleetRollupCache in _Portal_Admin and bumps cache version.
+ */
+function refreshPortalIndexAndCache(config, forceFullRebuild) {
+  var ssAdmin = _cLock.getAdminSpreadsheet(config);
+  var existingIndex = readDriveIndex(ssAdmin);
+  var existingWeeklyById = {};
+  for (var i = 0; i < existingIndex.length; i++) {
+    if (existingIndex[i].kind === "weekly_payroll") {
+      existingWeeklyById[existingIndex[i].fileId] = existingIndex[i];
+    }
+  }
+
+  var discoveredMonths = config.dailyBalanceBaseFolderId
+    ? _scanDailyBalanceMonthsFromDrive(config.dailyBalanceBaseFolderId)
+    : [];
+  var discoveredWeeks = config.weeklyReportsFolderId
+    ? _scanWeeklyReportsFromDrive(config.weeklyReportsFolderId, existingWeeklyById)
+    : [];
+
+  var existingRollups = readFleetRollupCacheRows(ssAdmin);
+  var syncPlan = planIncrementalRollupSync(discoveredMonths, existingRollups, Boolean(forceFullRebuild));
+
+  var newlyParsedRows = [];
+  for (var m = 0; m < syncPlan.monthsToParse.length; m++) {
+    var dm = syncPlan.monthsToParse[m];
+    var meta = _cParse.extractMonthAndYearFromFile(dm.fileName || dm.label, dm.label);
+    if (!meta) continue;
+    var ssMonth = SpreadsheetApp.openById(dm.fileId);
+    var summarySheet = _findSummarySheetInMonthlyFile(ssMonth);
+    if (!summarySheet || summarySheet.getLastRow() < 2) continue;
+
+    // STRICT ISOLATION: Read Columns A:K only (max 11 columns)
+    var numCols = Math.min(11, summarySheet.getLastColumn());
+    var grid = summarySheet.getRange(1, 1, summarySheet.getLastRow(), numCols).getValues();
+    var parsed = _cParse.parseDailySummaryGrid(grid, meta.year, meta.monthIndex);
+
+    for (var d = 0; d < parsed.dailyRollups.length; d++) {
+      var dr = parsed.dailyRollups[d];
+      newlyParsedRows.push({
+        monthKey: dm.key,
+        fileId: dm.fileId,
+        modifiedTime: dm.modifiedTime,
+        isoDate: dr.isoDate,
+        totalCredit: dr.totalCredit,
+        cashCollected: dr.cashCollected,
+        driversTotalBalance: dr.driversTotalBalance,
+        trips: dr.trips,
+        hoursWorked: dr.hoursWorked,
+        fleetCommission: dr.fleetCommission
+      });
+    }
+  }
+
+  var allRollupRows = syncPlan.unchangedRows.concat(newlyParsedRows);
+  allRollupRows.sort(function (a, b) { return a.isoDate.localeCompare(b.isoDate); });
+
+  var nowIso = new Date().toISOString();
+  var nextIndexRows = discoveredMonths.concat(discoveredWeeks).map(function (item) {
+    return [
+      item.kind,
+      item.key,
+      item.label,
+      item.fileId,
+      item.periodStart || "",
+      item.periodEnd || "",
+      item.modifiedTime,
+      nowIso
+    ];
+  });
+
+  var nextRollupSheetRows = allRollupRows.map(function (r) {
+    return [
+      r.monthKey,
+      r.fileId,
+      r.modifiedTime,
+      r.isoDate,
+      r.totalCredit,
+      r.cashCollected,
+      r.driversTotalBalance,
+      r.trips,
+      r.hoursWorked,
+      r.fleetCommission === null ? "" : r.fleetCommission
+    ];
+  });
+
+  _cLock.withScriptLock(function () {
+    var idxSheet = ssAdmin.getSheetByName(_cCfg.ADMIN_TABS.DRIVE_INDEX);
+    if (idxSheet.getLastRow() > 1) {
+      idxSheet.getRange(2, 1, idxSheet.getLastRow() - 1, 8).clearContent();
+    }
+    if (nextIndexRows.length > 0) {
+      idxSheet.getRange(2, 1, nextIndexRows.length, 8).setValues(nextIndexRows);
+    }
+
+    var rollSheet = ssAdmin.getSheetByName(_cCfg.ADMIN_TABS.FLEET_ROLLUP_CACHE);
+    if (rollSheet.getLastRow() > 1) {
+      rollSheet.getRange(2, 1, rollSheet.getLastRow() - 1, 10).clearContent();
+    }
+    if (nextRollupSheetRows.length > 0) {
+      rollSheet.getRange(2, 1, nextRollupSheetRows.length, 10).setValues(nextRollupSheetRows);
+    }
+  }, 15000);
+
+  var newCacheVersion = bumpCacheVersion();
+  return {
+    indexedMonths: discoveredMonths.length,
+    indexedWeeks: discoveredWeeks.length,
+    reParsedMonths: syncPlan.monthsToParse.length,
+    cachedRollupDays: allRollupRows.length,
+    cacheVersion: newCacheVersion,
+    refreshedAt: nowIso
+  };
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    DEFAULT_CHUNK_SIZE: DEFAULT_CHUNK_SIZE,
+    getCacheVersion: getCacheVersion,
+    bumpCacheVersion: bumpCacheVersion,
+    cachePutChunked: cachePutChunked,
+    cacheGetChunked: cacheGetChunked,
+    readDriveIndex: readDriveIndex,
+    readFleetRollupCacheRows: readFleetRollupCacheRows,
+    planIncrementalRollupSync: planIncrementalRollupSync,
+    refreshPortalIndexAndCache: refreshPortalIndexAndCache
+  };
+}

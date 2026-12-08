@@ -1,0 +1,242 @@
+import React, { useState } from "react";
+import { NavLink } from "react-router-dom";
+import {
+  Activity,
+  CalendarDays,
+  CreditCard,
+  FileSpreadsheet,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Monitor,
+  Moon,
+  RefreshCw,
+  ShieldCheck,
+  Sun,
+  X
+} from "lucide-react";
+import { PORTAL_ENV } from "../../config/env";
+import { useAuth } from "../../context/AuthContext";
+import { useTheme, type ThemePreference } from "../../context/ThemeContext";
+import { AyoahLogo } from "../brand/AyoahLogo";
+import { StatusBadge } from "../ui/StatusBadge";
+
+interface NavItem {
+  to: string;
+  label: string;
+  shortLabel: string;
+  icon: React.ReactNode;
+  roles: ("owner" | "admin" | "ops" | "dispatcher")[];
+}
+
+const NAV_ITEMS: NavItem[] = [
+  { to: "/", label: "Fleet Overview", shortLabel: "Overview", icon: <LayoutDashboard className="h-4 w-4" />, roles: ["owner", "admin", "ops", "dispatcher"] },
+  { to: "/daily-balances", label: "Daily Balances", shortLabel: "Daily", icon: <CalendarDays className="h-4 w-4" />, roles: ["owner", "admin", "ops", "dispatcher"] },
+  { to: "/payroll", label: "Weekly Payroll", shortLabel: "Payroll", icon: <FileSpreadsheet className="h-4 w-4" />, roles: ["owner", "admin", "ops"] },
+  { to: "/ledgers", label: "Loans & Promos", shortLabel: "Ledgers", icon: <CreditCard className="h-4 w-4" />, roles: ["owner", "admin", "ops"] },
+  { to: "/system", label: "System Health", shortLabel: "System", icon: <Activity className="h-4 w-4" />, roles: ["owner", "admin"] }
+];
+
+const THEME_OPTIONS: { id: ThemePreference; label: string; icon: React.ReactNode }[] = [
+  { id: "system", label: "System", icon: <Monitor className="h-3.5 w-3.5" /> },
+  { id: "light", label: "Light", icon: <Sun className="h-3.5 w-3.5" /> },
+  { id: "dark", label: "Dark", icon: <Moon className="h-3.5 w-3.5" /> }
+];
+
+export function AppShell({
+  children,
+  onForceRefresh,
+  isRefreshing = false
+}: {
+  children: React.ReactNode;
+  onForceRefresh?: () => void;
+  isRefreshing?: boolean;
+}) {
+  const { user, logout, hasRole } = useAuth();
+  const { preference, setPreference } = useTheme();
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  const visibleNav = NAV_ITEMS.filter((item) => hasRole(item.roles));
+
+  const envBadge =
+    PORTAL_ENV.environmentMode === "production" ? (
+      <StatusBadge tone="gold">PRODUCTION · OPS</StatusBadge>
+    ) : PORTAL_ENV.environmentMode === "sandbox" ? (
+      <StatusBadge tone="gold">LIVE SANDBOX · GOOGLE SHEETS</StatusBadge>
+    ) : (
+      <StatusBadge tone="gold">SYNTHETIC DEMO</StatusBadge>
+    );
+
+  const renderSidebarContent = (onNavigate?: () => void) => (
+    <div className="flex h-full flex-col justify-between p-4">
+      <div className="space-y-6">
+        <div className="px-1 pt-1 space-y-1.5">
+          <AyoahLogo compact />
+          <div className="px-1 text-[11px] font-medium tracking-wide text-[var(--ink-muted)]">
+            Balance Portal · Internal Ops
+          </div>
+        </div>
+
+        <nav aria-label="Primary Navigation" className="space-y-1">
+          {visibleNav.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.to === "/"}
+              onClick={onNavigate}
+              className={({ isActive }) =>
+                `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors min-h-[44px] ${
+                  isActive
+                    ? "bg-[#D4AF37]/15 text-[#856814] dark:text-[#F0DC82] border border-[#D4AF37]/45"
+                    : "text-[var(--ink-secondary)] hover:bg-[#D4AF37]/[0.07] hover:text-[var(--ink-primary)] border border-transparent"
+                }`
+              }
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </NavLink>
+          ))}
+        </nav>
+      </div>
+
+      <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
+        <div className="portal-inset rounded-xl p-3 text-xs space-y-1">
+          <div className="flex items-center gap-1.5 font-semibold text-[#856814] dark:text-[#D4AF37]">
+            <ShieldCheck className="h-3.5 w-3.5" />
+            Read-Only v1 Guard
+          </div>
+          <p className="text-[var(--ink-muted)] leading-relaxed">
+            Live Sheets formulas remain untouched. All writes isolate to portal admin logs.
+          </p>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 px-1">
+          <div className="min-w-0">
+            <div className="truncate text-xs font-semibold text-[var(--ink-primary)]">{user?.displayName}</div>
+            <div className="truncate text-[11px] text-[var(--ink-muted)] uppercase">{user?.role}</div>
+          </div>
+          <button
+            type="button"
+            onClick={logout}
+            title="Sign out"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-rose-500/40 hover:text-rose-500"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen flex portal-ambient-stage">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:block w-64 shrink-0 border-r border-[var(--border-subtle)] bg-[var(--surface-header)]/95 backdrop-blur-md sticky top-0 h-screen">
+        {renderSidebarContent()}
+      </aside>
+
+      {/* Mobile Drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs" onClick={() => setMobileOpen(false)} />
+          <aside className="relative z-10 w-72 max-w-[85vw] h-full bg-[var(--surface-header)] border-r border-[var(--border-subtle)]">
+            <button
+              type="button"
+              aria-label="Close navigation menu"
+              onClick={() => setMobileOpen(false)}
+              className="absolute right-3 top-3 inline-flex h-10 w-10 items-center justify-center rounded-lg text-[var(--ink-secondary)]"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            {renderSidebarContent(() => setMobileOpen(false))}
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--surface-header)]/92 backdrop-blur-md px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              aria-label="Open navigation menu"
+              onClick={() => setMobileOpen(true)}
+              className="lg:hidden inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            {envBadge}
+          </div>
+
+          <div className="flex items-center gap-2">
+            {onForceRefresh && (
+              <button
+                type="button"
+                onClick={onForceRefresh}
+                disabled={isRefreshing}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#D4AF37]/60 disabled:opacity-60 min-h-[38px]"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37] ${isRefreshing ? "animate-spin" : ""}`} />
+                <span className="hidden sm:inline">{isRefreshing ? "Syncing..." : "Refresh"}</span>
+              </button>
+            )}
+
+            {/* 3-State Theme Selector: System / Light / Dark */}
+            <div
+              role="group"
+              aria-label="Theme preference"
+              className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-0.5"
+            >
+              {THEME_OPTIONS.map((opt) => {
+                const active = preference === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setPreference(opt.id)}
+                    title={`Theme: ${opt.label}`}
+                    aria-pressed={active}
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold transition-colors min-h-[32px] ${
+                      active
+                        ? "bg-[#D4AF37] text-[#2C333B] shadow-xs"
+                        : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                    }`}
+                  >
+                    {opt.icon}
+                    <span className="hidden md:inline">{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 px-4 sm:px-6 py-5 sm:py-6 pb-24 lg:pb-8 max-w-[1440px] w-full mx-auto">
+          {children}
+        </main>
+      </div>
+
+      {/* Mobile Bottom Nav */}
+      <nav
+        aria-label="Mobile Navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--surface-header)]/95 backdrop-blur-md px-1 py-1 flex items-center justify-around"
+      >
+        {visibleNav.map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.to === "/"}
+            className={({ isActive }) =>
+              `flex flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 text-[11px] font-medium min-h-[44px] min-w-[54px] ${
+                isActive ? "text-[#856814] dark:text-[#F0DC82] font-semibold" : "text-[var(--ink-muted)]"
+              }`
+            }
+          >
+            {item.icon}
+            <span>{item.shortLabel}</span>
+          </NavLink>
+        ))}
+      </nav>
+    </div>
+  );
+}

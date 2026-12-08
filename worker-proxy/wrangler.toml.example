@@ -1,0 +1,11 @@
+name = "ayoah-balance-portal-proxy"
+main = "src/index.ts"
+compatibility_date = "2025-02-01"
+
+[vars]
+ALLOWED_ORIGINS = "https://3ssaamm.github.io,http://localhost:5173"
+EDGE_CACHE_TTL_SEC = "180"
+
+# Set secrets via CLI (NEVER commit real secrets to git):
+# npx wrangler secret put GAS_EXEC_URL
+# npx wrangler secret put PROXY_SECRET

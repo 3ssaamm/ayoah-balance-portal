@@ -1,0 +1,115 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+  --bg-canvas: #F1F1F1;
+  --surface-card: #FFFFFF;
+  --surface-header: #FFFFFF;
+  --surface-inset: #E8ECEF;
+  --border-subtle: rgba(44, 51, 59, 0.12);
+  --border-accent: rgba(181, 146, 36, 0.52);
+  --ink-primary: #0D141A;
+  --ink-secondary: #2C333B;
+  --ink-muted: #556272;
+  --brand-gold: #D4AF37;
+  --brand-gold-text: #856814;
+  --brand-gold-soft: rgba(212, 175, 55, 0.14);
+}
+
+html.dark {
+  color-scheme: dark;
+  --bg-canvas: #1D2228;
+  --surface-card: #2C333B;
+  --surface-header: #3B444F;
+  --surface-inset: #232931;
+  --border-subtle: rgba(241, 241, 241, 0.12);
+  --border-accent: rgba(212, 175, 55, 0.45);
+  --ink-primary: #FFFFFF;
+  --ink-secondary: #D1D5DB;
+  --ink-muted: #B8C0CC;
+  --brand-gold: #D4AF37;
+  --brand-gold-text: #F0DC82;
+  --brand-gold-soft: rgba(212, 175, 55, 0.16);
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  max-width: 100%;
+  overflow-x: clip;
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: "Outfit", "Inter", sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.portal-card {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 1rem;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.portal-card-interactive:hover {
+  border-color: var(--border-accent);
+}
+
+.portal-inset {
+  background-color: var(--surface-inset);
+  border: 1px solid var(--border-subtle);
+}
+
+.portal-ambient-stage {
+  background-image:
+    radial-gradient(ellipse 65% 45% at 88% 4%, rgba(212, 175, 55, 0.10), transparent 62%);
+  background-attachment: fixed;
+}
+
+html.dark .portal-ambient-stage {
+  background-image:
+    radial-gradient(ellipse 68% 48% at 86% 6%, rgba(212, 175, 55, 0.15), transparent 60%),
+    radial-gradient(ellipse 52% 40% at 10% 94%, rgba(240, 220, 130, 0.06), transparent 58%);
+  background-attachment: fixed;
+}
+
+/* Crisp Print / PDF Payslip Styling */
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  #printable-payslip-area,
+  #printable-payslip-area * {
+    visibility: visible !important;
+  }
+  #printable-payslip-area {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 16px !important;
+    background: #ffffff !important;
+    color: #0d141a !important;
+    border: none !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

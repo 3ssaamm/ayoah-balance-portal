@@ -1,0 +1,20 @@
+{
+  "name": "ayoah-balance-portal",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AYOAH Go Balance-Portal v1 — Read-Only Internal Operations Web Portal backed by Google Sheets & Apps Script",
+  "workspaces": [
+    "gas-backend",
+    "worker-proxy",
+    "web"
+  ],
+  "scripts": {
+    "dev": "npm --workspace=web run dev",
+    "build": "npm --workspace=web run build",
+    "typecheck": "npm --workspace=worker-proxy run typecheck && npm --workspace=web run typecheck",
+    "test:backend": "npm --workspace=gas-backend run test",
+    "test:worker": "npm --workspace=worker-proxy run test",
+    "test:web": "npm --workspace=web run test",
+    "test": "npm --workspace=gas-backend run test && npm --workspace=worker-proxy run test && npm --workspace=web run test"
+  }
+}
