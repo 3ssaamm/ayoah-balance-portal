@@ -4,21 +4,27 @@
  * RBAC routing, and sanitized ApiEnvelope responses (never leaks stack traces or Sheet IDs).
  */
 
-var _rCfg = typeof getPortalConfig === "function" ? { getPortalConfig: getPortalConfig, assertConfigKeys: assertConfigKeys, ADMIN_TABS: ADMIN_TABS } : require("./Config");
-var _rAuth = typeof verifySessionToken === "function"
-  ? {
-      verifySessionToken: verifySessionToken,
-      requireRole: requireRole,
-      constantTimeEqual: constantTimeEqual,
-      parseUsersGrid: parseUsersGrid,
-      authenticateCredentials: authenticateCredentials,
-      signSessionToken: signSessionToken,
-      SESSION_TTL_SECONDS: SESSION_TTL_SECONDS
-    }
-  : require("./Auth");
-var _rLock = typeof withScriptLock === "function"
-  ? { withScriptLock: withScriptLock, getAdminSpreadsheet: getAdminSpreadsheet, appendAuditLog: appendAuditLog, getRecentAuditLogs: getRecentAuditLogs }
-  : require("./LockAndAudit");
+function _rCfg() {
+  return typeof getPortalConfig === "function" ? { getPortalConfig: getPortalConfig, assertConfigKeys: assertConfigKeys, ADMIN_TABS: ADMIN_TABS } : require("./Config");
+}
+function _rAuth() {
+  return typeof verifySessionToken === "function"
+    ? {
+        verifySessionToken: verifySessionToken,
+        requireRole: requireRole,
+        constantTimeEqual: constantTimeEqual,
+        parseUsersGrid: parseUsersGrid,
+        authenticateCredentials: authenticateCredentials,
+        signSessionToken: signSessionToken,
+        SESSION_TTL_SECONDS: SESSION_TTL_SECONDS
+      }
+    : require("./Auth");
+}
+function _rLock() {
+  return typeof withScriptLock === "function"
+    ? { withScriptLock: withScriptLock, getAdminSpreadsheet: getAdminSpreadsheet, appendAuditLog: appendAuditLog, getRecentAuditLogs: getRecentAuditLogs }
+    : require("./LockAndAudit");
+}
 
 function _buildEnvelope(ok, data, error, meta) {
   return {
@@ -49,7 +55,7 @@ function _jsonResponse(envelope) {
  * @param {Object} deps Injectable { config, services, nowSec }
  */
 function dispatchPortalRequest(requestBody, deps) {
-  var cfg = (deps && deps.config) || _rCfg.getPortalConfig();
+  var cfg = (deps && deps.config) || _rCfg().getPortalConfig();
   var services = (deps && deps.services) || {};
   var nowSec = deps && typeof deps.nowSec === "number" ? deps.nowSec : undefined;
   var envMode = cfg.environmentMode || "production";
@@ -65,7 +71,7 @@ function dispatchPortalRequest(requestBody, deps) {
     }
 
     if (cfg.requireProxySecret) {
-      if (!cfg.proxySecret || !_rAuth.constantTimeEqual(String(body.proxySecret || ""), cfg.proxySecret)) {
+      if (!cfg.proxySecret || !_rAuth().constantTimeEqual(String(body.proxySecret || ""), cfg.proxySecret)) {
         var pErr = new Error("Unauthorized proxy origin.");
         pErr.code = "PROXY_FORBIDDEN";
         throw pErr;
@@ -73,9 +79,9 @@ function dispatchPortalRequest(requestBody, deps) {
     }
 
     if (action === "login") {
-      _rCfg.assertConfigKeys(cfg, ["portalAdminSheetId", "hmacSecret"]);
+      _rCfg().assertConfigKeys(cfg, ["portalAdminSheetId", "hmacSecret"]);
       var usersList = services.getUsersList ? services.getUsersList(cfg) : _loadUsersFromAdminSheet(cfg);
-      var authResult = _rAuth.authenticateCredentials(payload.email, payload.password, usersList, cfg, nowSec);
+      var authResult = _rAuth().authenticateCredentials(payload.email, payload.password, usersList, cfg, nowSec);
       if (services.onLoginSuccess) {
         services.onLoginSuccess(cfg, authResult);
       } else {
@@ -94,7 +100,7 @@ function dispatchPortalRequest(requestBody, deps) {
         dErr.code = "FORBIDDEN";
         throw dErr;
       }
-      _rCfg.assertConfigKeys(cfg, ["hmacSecret"]);
+      _rCfg().assertConfigKeys(cfg, ["hmacSecret"]);
       var demoUser = {
         userId: "sandbox_admin",
         email: "demo.ops@ayoah-sandbox.local",
@@ -102,7 +108,7 @@ function dispatchPortalRequest(requestBody, deps) {
         role: "admin",
         env: "sandbox"
       };
-      var demoToken = _rAuth.signSessionToken(demoUser, cfg.hmacSecret, _rAuth.SESSION_TTL_SECONDS, nowSec);
+      var demoToken = _rAuth().signSessionToken(demoUser, cfg.hmacSecret, _rAuth().SESSION_TTL_SECONDS, nowSec);
       return _buildEnvelope(true, {
         token: demoToken.token,
         expiresAt: demoToken.expiresAt,
@@ -116,8 +122,8 @@ function dispatchPortalRequest(requestBody, deps) {
     }
 
     // All remaining endpoints require a valid signed session token
-    _rCfg.assertConfigKeys(cfg, ["hmacSecret"]);
-    var session = _rAuth.verifySessionToken(body.token, cfg.hmacSecret, nowSec);
+    _rCfg().assertConfigKeys(cfg, ["hmacSecret"]);
+    var session = _rAuth().verifySessionToken(body.token, cfg.hmacSecret, nowSec);
 
     if (action === "me") {
       return _buildEnvelope(true, {
@@ -132,7 +138,7 @@ function dispatchPortalRequest(requestBody, deps) {
     }
 
     if (action === "overview") {
-      _rAuth.requireRole(session, ["owner", "admin", "ops", "dispatcher"]);
+      _rAuth().requireRole(session, ["owner", "admin", "ops", "dispatcher"]);
       var overviewRes = services.getFleetOverview
         ? services.getFleetOverview(cfg, { forceRefresh: forceRefresh })
         : getFleetOverviewData(cfg, { forceRefresh: forceRefresh });
@@ -140,7 +146,7 @@ function dispatchPortalRequest(requestBody, deps) {
     }
 
     if (action === "dailyMonths") {
-      _rAuth.requireRole(session, ["owner", "admin", "ops", "dispatcher"]);
+      _rAuth().requireRole(session, ["owner", "admin", "ops", "dispatcher"]);
       var monthsRes = services.listDailyMonths
         ? services.listDailyMonths(cfg, { forceRefresh: forceRefresh })
         : listDailyBalanceMonths(cfg, { forceRefresh: forceRefresh });
@@ -148,7 +154,7 @@ function dispatchPortalRequest(requestBody, deps) {
     }
 
     if (action === "dailyBalance") {
-      _rAuth.requireRole(session, ["owner", "admin", "ops", "dispatcher"]);
+      _rAuth().requireRole(session, ["owner", "admin", "ops", "dispatcher"]);
       var dailyRes = services.getDailyBalanceMonth
         ? services.getDailyBalanceMonth(cfg, payload.monthKey, { forceRefresh: forceRefresh })
         : getDailyBalanceMonthData(cfg, payload.monthKey, { forceRefresh: forceRefresh });
@@ -156,7 +162,7 @@ function dispatchPortalRequest(requestBody, deps) {
     }
 
     if (action === "payrollWeeks") {
-      _rAuth.requireRole(session, ["owner", "admin", "ops"]);
+      _rAuth().requireRole(session, ["owner", "admin", "ops"]);
       var weeksRes = services.listPayrollWeeks
         ? services.listPayrollWeeks(cfg, { forceRefresh: forceRefresh })
         : listPayrollWeeksData(cfg, { forceRefresh: forceRefresh });
@@ -164,7 +170,7 @@ function dispatchPortalRequest(requestBody, deps) {
     }
 
     if (action === "payrollWeek") {
-      _rAuth.requireRole(session, ["owner", "admin", "ops"]);
+      _rAuth().requireRole(session, ["owner", "admin", "ops"]);
       var payRes = services.getWeeklyPayroll
         ? services.getWeeklyPayroll(cfg, payload.weekKey, { forceRefresh: forceRefresh })
         : getWeeklyPayrollData(cfg, payload.weekKey, { forceRefresh: forceRefresh });
@@ -172,7 +178,7 @@ function dispatchPortalRequest(requestBody, deps) {
     }
 
     if (action === "driverPayslip") {
-      _rAuth.requireRole(session, ["owner", "admin", "ops"]);
+      _rAuth().requireRole(session, ["owner", "admin", "ops"]);
       var slipRes = services.getDriverPayslip
         ? services.getDriverPayslip(cfg, payload.weekKey, payload.driverName, { forceRefresh: forceRefresh })
         : getDriverPayslipData(cfg, payload.weekKey, payload.driverName, { forceRefresh: forceRefresh });
@@ -180,7 +186,7 @@ function dispatchPortalRequest(requestBody, deps) {
     }
 
     if (action === "ledgers") {
-      _rAuth.requireRole(session, ["owner", "admin", "ops"]);
+      _rAuth().requireRole(session, ["owner", "admin", "ops"]);
       var ledgersRes = services.getLedgers
         ? services.getLedgers(cfg, { forceRefresh: forceRefresh })
         : getLedgersData(cfg, { forceRefresh: forceRefresh });
@@ -188,7 +194,7 @@ function dispatchPortalRequest(requestBody, deps) {
     }
 
     if (action === "systemHealth") {
-      _rAuth.requireRole(session, ["owner", "admin"]);
+      _rAuth().requireRole(session, ["owner", "admin"]);
       var healthRes = services.getSystemHealth
         ? services.getSystemHealth(cfg)
         : getSystemHealthData(cfg);
@@ -196,11 +202,11 @@ function dispatchPortalRequest(requestBody, deps) {
     }
 
     if (action === "refreshIndex") {
-      _rAuth.requireRole(session, ["owner", "admin"]);
+      _rAuth().requireRole(session, ["owner", "admin"]);
       var rebuildRes = services.refreshIndex
         ? services.refreshIndex(cfg)
         : refreshPortalIndexAndCache(cfg);
-      _rLock.appendAuditLog(cfg, {
+      _rLock().appendAuditLog(cfg, {
         email: session.email,
         role: session.role,
         action: "refreshIndex",
@@ -223,7 +229,7 @@ function dispatchPortalRequest(requestBody, deps) {
       safeMessage = "Internal portal error. Check server logs.";
     }
     if (action === "login" && code === "INVALID_CREDENTIALS") {
-      _rLock.appendAuditLog(cfg, {
+      _rLock().appendAuditLog(cfg, {
         email: String(payload.email || "unknown"),
         role: "unknown",
         action: "login",
@@ -236,18 +242,18 @@ function dispatchPortalRequest(requestBody, deps) {
 }
 
 function _loadUsersFromAdminSheet(cfg) {
-  var ss = _rLock.getAdminSpreadsheet(cfg);
-  var sheet = ss.getSheetByName(_rCfg.ADMIN_TABS.USERS);
+  var ss = _rLock().getAdminSpreadsheet(cfg);
+  var sheet = ss.getSheetByName(_rCfg().ADMIN_TABS.USERS);
   if (!sheet || sheet.getLastRow() < 2) return [];
   var grid = sheet.getRange(1, 1, sheet.getLastRow(), 9).getValues();
-  return _rAuth.parseUsersGrid(grid);
+  return _rAuth().parseUsersGrid(grid);
 }
 
 function _recordLoginSuccess(cfg, authResult) {
   try {
-    _rLock.withScriptLock(function () {
-      var ss = _rLock.getAdminSpreadsheet(cfg);
-      var sheet = ss.getSheetByName(_rCfg.ADMIN_TABS.USERS);
+    _rLock().withScriptLock(function () {
+      var ss = _rLock().getAdminSpreadsheet(cfg);
+      var sheet = ss.getSheetByName(_rCfg().ADMIN_TABS.USERS);
       if (sheet && authResult.rowIndex) {
         sheet.getRange(authResult.rowIndex, 9).setValue(new Date().toISOString());
       }
@@ -255,7 +261,7 @@ function _recordLoginSuccess(cfg, authResult) {
   } catch (e) {
     // Non-fatal
   }
-  _rLock.appendAuditLog(cfg, {
+  _rLock().appendAuditLog(cfg, {
     email: authResult.user.email,
     role: authResult.user.role,
     action: "login",

@@ -4,7 +4,9 @@
  * Read-only v1 never writes to AYOAH financial sheets; all portal state writes target _Portal_Admin only.
  */
 
-var _lockCfg = typeof ADMIN_TABS !== "undefined" ? { ADMIN_TABS: ADMIN_TABS } : require("./Config");
+function _lockCfg() {
+  return typeof ADMIN_TABS !== "undefined" ? { ADMIN_TABS: ADMIN_TABS } : require("./Config");
+}
 
 /**
  * Executes a callback while holding LockService.getScriptLock().
@@ -63,9 +65,9 @@ function appendAuditLog(config, entry) {
     }
     withScriptLock(function () {
       var ss = getAdminSpreadsheet(config);
-      var sheet = ss.getSheetByName(_lockCfg.ADMIN_TABS.AUDIT_LOG);
+      var sheet = ss.getSheetByName(_lockCfg().ADMIN_TABS.AUDIT_LOG);
       if (!sheet) {
-        sheet = ss.insertSheet(_lockCfg.ADMIN_TABS.AUDIT_LOG);
+        sheet = ss.insertSheet(_lockCfg().ADMIN_TABS.AUDIT_LOG);
         sheet.getRange(1, 1, 1, 6).setValues([["Timestamp", "Email", "Role", "Action", "Status", "Meta"]]);
         sheet.getRange(1, 1, 1, 6).setFontWeight("bold");
       }
@@ -95,7 +97,7 @@ function appendAuditLog(config, entry) {
 function getRecentAuditLogs(ssAdmin, limit) {
   var maxRows = typeof limit === "number" ? limit : 50;
   if (!ssAdmin) return [];
-  var sheet = ssAdmin.getSheetByName(_lockCfg.ADMIN_TABS.AUDIT_LOG);
+  var sheet = ssAdmin.getSheetByName(_lockCfg().ADMIN_TABS.AUDIT_LOG);
   if (!sheet || sheet.getLastRow() < 2) return [];
 
   var totalRows = sheet.getLastRow() - 1;

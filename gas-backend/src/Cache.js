@@ -4,18 +4,24 @@
  * Incremental DriveIndex & FleetRollupCache manager (eliminates Total-Balance-Report dependency).
  */
 
-var _cCfg = typeof ADMIN_TABS !== "undefined" ? { ADMIN_TABS: ADMIN_TABS, PORTAL_TIMEZONE: PORTAL_TIMEZONE } : require("./Config");
-var _cLock = typeof withScriptLock === "function" ? { withScriptLock: withScriptLock, getAdminSpreadsheet: getAdminSpreadsheet } : require("./LockAndAudit");
-var _cParse = typeof extractMonthAndYearFromFile === "function"
-  ? {
-      extractMonthAndYearFromFile: extractMonthAndYearFromFile,
-      parseDailySummaryGrid: parseDailySummaryGrid,
-      parseFlexibleDateObj: parseFlexibleDateObj,
-      dateObjToIso: dateObjToIso,
-      getSaturdayOfDateObj: getSaturdayOfDateObj,
-      roundToTwo: roundToTwo
-    }
-  : require("./Parsers");
+function _cCfg() {
+  return typeof ADMIN_TABS !== "undefined" ? { ADMIN_TABS: ADMIN_TABS, PORTAL_TIMEZONE: PORTAL_TIMEZONE } : require("./Config");
+}
+function _cLock() {
+  return typeof withScriptLock === "function" ? { withScriptLock: withScriptLock, getAdminSpreadsheet: getAdminSpreadsheet } : require("./LockAndAudit");
+}
+function _cParse() {
+  return typeof extractMonthAndYearFromFile === "function"
+    ? {
+        extractMonthAndYearFromFile: extractMonthAndYearFromFile,
+        parseDailySummaryGrid: parseDailySummaryGrid,
+        parseFlexibleDateObj: parseFlexibleDateObj,
+        dateObjToIso: dateObjToIso,
+        getSaturdayOfDateObj: getSaturdayOfDateObj,
+        roundToTwo: roundToTwo
+      }
+    : require("./Parsers");
+}
 
 var DEFAULT_CHUNK_SIZE = 90000; // Safely below Apps Script 100KB CacheService per-key cap
 
@@ -111,7 +117,7 @@ function getScriptCacheSafe() {
  * Reads DriveIndex rows from _Portal_Admin -> DriveIndex.
  */
 function readDriveIndex(ssAdmin) {
-  var sheet = ssAdmin.getSheetByName(_cCfg.ADMIN_TABS.DRIVE_INDEX);
+  var sheet = ssAdmin.getSheetByName(_cCfg().ADMIN_TABS.DRIVE_INDEX);
   if (!sheet || sheet.getLastRow() < 2) return [];
   var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, 8).getValues();
   return values.map(function (r) {
@@ -132,7 +138,7 @@ function readDriveIndex(ssAdmin) {
  * Reads cached daily fleet rollup rows from _Portal_Admin -> FleetRollupCache.
  */
 function readFleetRollupCacheRows(ssAdmin) {
-  var sheet = ssAdmin.getSheetByName(_cCfg.ADMIN_TABS.FLEET_ROLLUP_CACHE);
+  var sheet = ssAdmin.getSheetByName(_cCfg().ADMIN_TABS.FLEET_ROLLUP_CACHE);
   if (!sheet || sheet.getLastRow() < 2) return [];
   var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, 10).getValues();
   return values.map(function (r) {
@@ -175,7 +181,7 @@ function _scanDailyBalanceMonthsFromDrive(baseFolderId) {
     var files = folder.getFilesByType(MimeType.GOOGLE_SHEETS);
     while (files.hasNext()) {
       var file = files.next();
-      var meta = _cParse.extractMonthAndYearFromFile(file.getName(), folderName || parentName);
+      var meta = _cParse().extractMonthAndYearFromFile(file.getName(), folderName || parentName);
       if (meta) {
         discovered.push({
           kind: "daily_month",
@@ -222,11 +228,11 @@ function _extractWeeklyPeriodMeta(ss, file) {
         var cellText = String(topGrid[r][c] || "");
         var match = cellText.match(/(\d{1,4}[\/\-]\d{1,2}[\/\-]\d{1,4})\s*[\s\-\u2013\u2014to]+\s*(\d{1,4}[\/\-]\d{1,2}[\/\-]\d{1,4})/i);
         if (match) {
-          var s = _cParse.parseFlexibleDateObj(match[1]);
-          var e = _cParse.parseFlexibleDateObj(match[2]);
+          var s = _cParse().parseFlexibleDateObj(match[1]);
+          var e = _cParse().parseFlexibleDateObj(match[2]);
           if (s && e) {
-            startIso = _cParse.dateObjToIso(s);
-            endIso = _cParse.dateObjToIso(e);
+            startIso = _cParse().dateObjToIso(s);
+            endIso = _cParse().dateObjToIso(e);
             break;
           }
         }
@@ -238,11 +244,11 @@ function _extractWeeklyPeriodMeta(ss, file) {
   var modIso = file.getLastUpdated().toISOString();
   var satIso = null;
   if (endIso) {
-    var endObj = _cParse.parseFlexibleDateObj(endIso);
+    var endObj = _cParse().parseFlexibleDateObj(endIso);
     var dayOfWeek = endObj.getDay();
     var daysToSunday = (7 - dayOfWeek) % 7;
     var sat = new Date(endObj.getFullYear(), endObj.getMonth(), endObj.getDate() + daysToSunday + 6, 12, 0, 0, 0);
-    satIso = _cParse.dateObjToIso(sat);
+    satIso = _cParse().dateObjToIso(sat);
   }
 
   return {
@@ -337,7 +343,7 @@ function planIncrementalRollupSync(discoveredMonths, existingRollupRows, forceFu
  * Incrementally refreshes DriveIndex and FleetRollupCache in _Portal_Admin and bumps cache version.
  */
 function refreshPortalIndexAndCache(config, forceFullRebuild) {
-  var ssAdmin = _cLock.getAdminSpreadsheet(config);
+  var ssAdmin = _cLock().getAdminSpreadsheet(config);
   var existingIndex = readDriveIndex(ssAdmin);
   var existingWeeklyById = {};
   for (var i = 0; i < existingIndex.length; i++) {
@@ -359,7 +365,7 @@ function refreshPortalIndexAndCache(config, forceFullRebuild) {
   var newlyParsedRows = [];
   for (var m = 0; m < syncPlan.monthsToParse.length; m++) {
     var dm = syncPlan.monthsToParse[m];
-    var meta = _cParse.extractMonthAndYearFromFile(dm.fileName || dm.label, dm.label);
+    var meta = _cParse().extractMonthAndYearFromFile(dm.fileName || dm.label, dm.label);
     if (!meta) continue;
     var ssMonth = SpreadsheetApp.openById(dm.fileId);
     var summarySheet = _findSummarySheetInMonthlyFile(ssMonth);
@@ -368,7 +374,7 @@ function refreshPortalIndexAndCache(config, forceFullRebuild) {
     // STRICT ISOLATION: Read Columns A:K only (max 11 columns)
     var numCols = Math.min(11, summarySheet.getLastColumn());
     var grid = summarySheet.getRange(1, 1, summarySheet.getLastRow(), numCols).getValues();
-    var parsed = _cParse.parseDailySummaryGrid(grid, meta.year, meta.monthIndex);
+    var parsed = _cParse().parseDailySummaryGrid(grid, meta.year, meta.monthIndex);
 
     for (var d = 0; d < parsed.dailyRollups.length; d++) {
       var dr = parsed.dailyRollups[d];
@@ -419,8 +425,8 @@ function refreshPortalIndexAndCache(config, forceFullRebuild) {
     ];
   });
 
-  _cLock.withScriptLock(function () {
-    var idxSheet = ssAdmin.getSheetByName(_cCfg.ADMIN_TABS.DRIVE_INDEX);
+  _cLock().withScriptLock(function () {
+    var idxSheet = ssAdmin.getSheetByName(_cCfg().ADMIN_TABS.DRIVE_INDEX);
     if (idxSheet.getLastRow() > 1) {
       idxSheet.getRange(2, 1, idxSheet.getLastRow() - 1, 8).clearContent();
     }
@@ -428,7 +434,7 @@ function refreshPortalIndexAndCache(config, forceFullRebuild) {
       idxSheet.getRange(2, 1, nextIndexRows.length, 8).setValues(nextIndexRows);
     }
 
-    var rollSheet = ssAdmin.getSheetByName(_cCfg.ADMIN_TABS.FLEET_ROLLUP_CACHE);
+    var rollSheet = ssAdmin.getSheetByName(_cCfg().ADMIN_TABS.FLEET_ROLLUP_CACHE);
     if (rollSheet.getLastRow() > 1) {
       rollSheet.getRange(2, 1, rollSheet.getLastRow() - 1, 10).clearContent();
     }

@@ -154,16 +154,22 @@ function createFullPortfolioSandbox() {
   props.setProperty(PORTAL_CONFIG_KEYS.ENVIRONMENT_MODE, "sandbox");
   props.setProperty(PORTAL_CONFIG_KEYS.TIERED_DRIVERS, JSON.stringify(["Sofia Morales"]));
 
-  bootstrapPortalAdmin("demo.ops@ayoah-sandbox.local", "AYOAH Demo Ops", "SandboxDemo2026!", {
+  var bootstrapRes = bootstrapPortalAdmin("demo.ops@ayoah-sandbox.local", "AYOAH Demo Ops", "SandboxDemo2026!", {
     masterDbId: masterSS.getId(),
     dailyBalanceBaseFolderId: dailyFolder.getId(),
     weeklyReportsFolderId: weeklyFolder.getId()
   });
 
+  if (bootstrapRes && bootstrapRes.adminSheetId) {
+    DriveApp.getFileById(bootstrapRes.adminSheetId).moveTo(rootFolder);
+  }
+
+  SpreadsheetApp.flush();
   var cfg = getPortalConfig();
   refreshPortalIndexAndCache(cfg, true);
 
   Logger.log("=== Zero-PII Portfolio Sandbox Created ===");
   Logger.log("Sandbox Folder URL: " + rootFolder.getUrl());
-  return { sandboxFolderId: rootFolder.getId(), masterDbId: masterSS.getId() };
+  Logger.log("PROXY_SECRET (copy for Cloudflare Worker secret): " + cfg.proxySecret);
+  return { sandboxFolderId: rootFolder.getId(), masterDbId: masterSS.getId(), adminSheetId: bootstrapRes.adminSheetId };
 }
