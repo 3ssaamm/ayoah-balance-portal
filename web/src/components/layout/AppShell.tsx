@@ -15,11 +15,9 @@ import {
   Sun,
   X
 } from "lucide-react";
-import { PORTAL_ENV } from "../../config/env";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme, type ThemePreference } from "../../context/ThemeContext";
 import { AyoahLogo } from "../brand/AyoahLogo";
-import { StatusBadge } from "../ui/StatusBadge";
 
 interface NavItem {
   to: string;
@@ -57,15 +55,6 @@ export function AppShell({
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const visibleNav = NAV_ITEMS.filter((item) => hasRole(item.roles));
-
-  const envBadge =
-    PORTAL_ENV.environmentMode === "production" ? (
-      <StatusBadge tone="gold">PRODUCTION · OPS</StatusBadge>
-    ) : PORTAL_ENV.environmentMode === "sandbox" ? (
-      <StatusBadge tone="gold">LIVE SANDBOX · GOOGLE SHEETS</StatusBadge>
-    ) : (
-      <StatusBadge tone="gold">SYNTHETIC DEMO</StatusBadge>
-    );
 
   const renderSidebarContent = (onNavigate?: () => void) => (
     <div className="flex h-full flex-col justify-between p-4">
@@ -165,7 +154,6 @@ export function AppShell({
             >
               <Menu className="h-5 w-5" />
             </button>
-            {envBadge}
           </div>
 
           <div className="flex items-center gap-2">
