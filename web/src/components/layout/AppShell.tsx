@@ -11,7 +11,6 @@ import {
   Monitor,
   Moon,
   RefreshCw,
-  ShieldCheck,
   Sun,
   X
 } from "lucide-react";
@@ -89,16 +88,6 @@ export function AppShell({
       </div>
 
       <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
-        <div className="portal-inset rounded-xl p-3 text-xs space-y-1">
-          <div className="flex items-center gap-1.5 font-semibold text-[#856814] dark:text-[#D4AF37]">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            Read-Only v1 Guard
-          </div>
-          <p className="text-[var(--ink-muted)] leading-relaxed">
-            Live Sheets formulas remain untouched. All writes isolate to portal admin logs.
-          </p>
-        </div>
-
         <div className="flex items-center justify-between gap-2 px-1">
           <div className="min-w-0">
             <div className="truncate text-xs font-semibold text-[var(--ink-primary)]">{user?.displayName}</div>
