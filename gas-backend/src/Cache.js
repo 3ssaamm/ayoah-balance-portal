@@ -301,7 +301,7 @@ function _scanWeeklyReportsFromDrive(weeklyFolderId, existingWeeklyById, exclude
       var cached = existingWeeklyById[fileId];
 
       if (cached && cached.modifiedTime === modIso) {
-        discovered.push(cached);
+        discovered.push(Object.assign({}, cached, { _changed: false }));
         continue;
       }
 
@@ -322,7 +322,8 @@ function _scanWeeklyReportsFromDrive(weeklyFolderId, existingWeeklyById, exclude
         fileId: fileId,
         periodStart: meta.periodStart,
         periodEnd: meta.periodEnd,
-        modifiedTime: modIso
+        modifiedTime: modIso,
+        _changed: true
       });
     }
     var sub = f.getFolders();
@@ -492,6 +493,11 @@ function refreshPortalIndexAndCache(config, forceFullRebuild) {
     }
   }, 15000);
 
+  var changedMonthKeys = syncPlan.monthsToParse.map(function (dm) { return dm.key; });
+  var allMonthKeys = discoveredMonths.map(function (dm) { return dm.key; });
+  var changedWeekKeys = discoveredWeeks.filter(function (w) { return Boolean(w._changed); }).map(function (w) { return w.key; });
+  var allWeekKeys = discoveredWeeks.map(function (w) { return w.key; });
+
   var newCacheVersion = bumpCacheVersion();
   if (warnings.length > 0 && typeof Logger !== "undefined" && Logger.log) {
     Logger.log("Portal sync warnings: " + warnings.join(" | "));
@@ -501,6 +507,10 @@ function refreshPortalIndexAndCache(config, forceFullRebuild) {
     indexedWeeks: discoveredWeeks.length,
     reParsedMonths: syncPlan.monthsToParse.length,
     cachedRollupDays: allRollupRows.length,
+    changedMonthKeys: changedMonthKeys,
+    allMonthKeys: allMonthKeys,
+    changedWeekKeys: changedWeekKeys,
+    allWeekKeys: allWeekKeys,
     cacheVersion: newCacheVersion,
     refreshedAt: nowIso,
     warnings: warnings

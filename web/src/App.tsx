@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import type { PortalRole } from "@shared/types/api";
+import { callPortalApi, registerSyncedAtHandler } from "./api/client";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { AppShell } from "./components/layout/AppShell";
@@ -18,15 +19,34 @@ function RoleGate({ allowed, children }: { allowed: PortalRole[]; children: JSX.
 }
 
 function AuthenticatedPortal() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, token } = useAuth();
   const [refreshKey, setRefreshKey] = useState(0);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+
+  useEffect(() => {
+    registerSyncedAtHandler((iso) => setLastSyncedAt(iso));
+  }, []);
+
+  const handleForceRefresh = useCallback(async () => {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    try {
+      await callPortalApi("syncSupabase", {}, { token });
+    } catch {
+      // Allow active view reload even if backend sync fails cleanly
+    } finally {
+      setRefreshKey((k) => k + 1);
+      setIsRefreshing(false);
+    }
+  }, [isRefreshing, token]);
 
   if (!isAuthenticated) {
     return <LoginPage />;
   }
 
   return (
-    <AppShell onForceRefresh={() => setRefreshKey((k) => k + 1)}>
+    <AppShell onForceRefresh={handleForceRefresh} isRefreshing={isRefreshing} lastSyncedAt={lastSyncedAt}>
       <Routes>
         <Route path="/" element={<OverviewPage refreshKey={refreshKey} />} />
         <Route path="/daily-balances" element={<DailyBalancesPage refreshKey={refreshKey} />} />

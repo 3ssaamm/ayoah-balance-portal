@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
 import {
   Activity,
@@ -43,19 +43,44 @@ const THEME_OPTIONS: { id: ThemePreference; label: string; icon: React.ReactNode
   { id: "dark", label: "Dark", icon: <Moon className="h-3.5 w-3.5" /> }
 ];
 
+function formatRelativeSynced(iso: string | null | undefined, nowMs: number): string {
+  if (!iso) return "";
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) return "";
+  const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
+  if (diffSec < 45) return "Synced just now";
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `Synced ${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `Synced ${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  return `Synced ${days}d ago`;
+}
+
 export function AppShell({
   children,
   onForceRefresh,
-  isRefreshing = false
+  isRefreshing = false,
+  lastSyncedAt = null
 }: {
   children: React.ReactNode;
   onForceRefresh?: () => void;
   isRefreshing?: boolean;
+  lastSyncedAt?: string | null;
 }) {
   const { user, logout, hasRole } = useAuth();
   const { preference, setPreference } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 15000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const syncedRelativeLabel = formatRelativeSynced(lastSyncedAt, nowMs);
+  const syncedTooltip = lastSyncedAt ? `Last synced: ${new Date(lastSyncedAt).toLocaleString()}` : "Sync sheets";
 
   const visibleNav = NAV_ITEMS.filter((item) => hasRole(item.roles));
 
@@ -167,15 +192,25 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-2">
+            {syncedRelativeLabel && (
+              <span
+                title={syncedTooltip}
+                className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--ink-muted)] tabular-nums"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                {syncedRelativeLabel}
+              </span>
+            )}
             {onForceRefresh && (
               <button
                 type="button"
                 onClick={onForceRefresh}
                 disabled={isRefreshing}
+                title={syncedTooltip}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#D4AF37]/60 disabled:opacity-60 min-h-[38px]"
               >
                 <RefreshCw className={`h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37] ${isRefreshing ? "animate-spin" : ""}`} />
-                <span className="hidden sm:inline">{isRefreshing ? "Syncing..." : "Refresh"}</span>
+                <span className={isRefreshing ? "inline" : "hidden sm:inline"}>{isRefreshing ? "Syncing..." : "Refresh"}</span>
               </button>
             )}
 

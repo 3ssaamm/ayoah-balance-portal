@@ -125,8 +125,23 @@ function dispatchPortalRequest(requestBody, deps) {
     }
 
     // All remaining endpoints require a valid signed session token
+    // (or double-secret verified Supabase gateway sync call for refreshIndex / syncSupabase)
     _rCfg().assertConfigKeys(cfg, ["hmacSecret"]);
-    var session = _rAuth().verifySessionToken(body.token, cfg.hmacSecret, nowSec);
+    var trustedGatewaySync = false;
+    if (!body.token && (action === "syncSupabase" || action === "refreshIndex") && cfg.supabaseSyncSecret && body.syncSecret) {
+      if (_rAuth().constantTimeEqual(String(body.syncSecret || ""), cfg.supabaseSyncSecret) && body.trustedUser) {
+        trustedGatewaySync = true;
+      }
+    }
+    var session = trustedGatewaySync
+      ? {
+          sub: String(body.trustedUser.userId || "gateway_user"),
+          email: String(body.trustedUser.email || "gateway@ayoahgo.com").toLowerCase(),
+          name: String(body.trustedUser.displayName || "Portal User"),
+          role: String(body.trustedUser.role || "ops").toLowerCase(),
+          exp: Math.floor(Date.now() / 1000) + 300
+        }
+      : _rAuth().verifySessionToken(body.token, cfg.hmacSecret, nowSec);
 
     if (action === "me") {
       return _buildEnvelope(true, {
@@ -293,6 +308,30 @@ function dispatchPortalRequest(requestBody, deps) {
         meta: "Rebuilt DriveIndex & cleared cache"
       });
       return _buildEnvelope(true, rebuildRes, null, { cached: false, env: envMode });
+    }
+
+    if (action === "syncSupabase") {
+      _rAuth().requireRole(session, ["owner", "admin", "ops"]);
+      var syncSbRes = services.syncSupabase
+        ? services.syncSupabase(cfg, payload)
+        : syncPortalToSupabase(cfg, payload);
+      return _buildEnvelope(true, syncSbRes, null, { cached: false, env: envMode });
+    }
+
+    if (action === "configureSupabaseSync") {
+      _rAuth().requireRole(session, ["owner"]);
+      var sbUrl = String(payload.supabaseSyncUrl || "").trim();
+      var sbSecret = String(payload.supabaseSyncSecret || "").trim();
+      if (!sbUrl || !sbSecret) {
+        var cErr = new Error("supabaseSyncUrl and supabaseSyncSecret are required.");
+        cErr.code = "BAD_REQUEST";
+        throw cErr;
+      }
+      PropertiesService.getScriptProperties().setProperties({
+        SUPABASE_SYNC_URL: sbUrl,
+        SUPABASE_SYNC_SECRET: sbSecret
+      });
+      return _buildEnvelope(true, { configured: true }, null, { cached: false, env: envMode });
     }
 
     var nfErr = new Error("Unsupported action: " + action);

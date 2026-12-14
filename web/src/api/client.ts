@@ -3,9 +3,28 @@ import { PORTAL_ENV } from "../config/env";
 import { handleMockRequest } from "./mockProvider";
 
 let onUnauthorizedHandler: (() => void) | null = null;
+let onSyncedAtHandler: ((iso: string) => void) | null = null;
 
 export function registerUnauthorizedHandler(fn: () => void): void {
   onUnauthorizedHandler = fn;
+}
+
+export function registerSyncedAtHandler(fn: (iso: string) => void): void {
+  onSyncedAtHandler = fn;
+}
+
+function notifySyncedAt(envelope: ApiEnvelope<unknown>): void {
+  if (!onSyncedAtHandler || !envelope?.ok) return;
+  const dataObj = (envelope.data || {}) as Record<string, unknown>;
+  const freshness = (dataObj.freshness || {}) as Record<string, unknown>;
+  const candidate =
+    envelope.meta?.syncedAt ||
+    (typeof freshness.lastIndexedAt === "string" ? freshness.lastIndexedAt : null) ||
+    (typeof dataObj.syncedAt === "string" ? dataObj.syncedAt : null) ||
+    (typeof dataObj.refreshedAt === "string" ? dataObj.refreshedAt : null);
+  if (candidate) {
+    onSyncedAtHandler(candidate);
+  }
 }
 
 export class PortalApiError extends Error {
@@ -26,6 +45,7 @@ export async function callPortalApi<T>(
     if (!res.ok) {
       throw new PortalApiError(res.error?.code || "API_ERROR", res.error?.message || "Request failed.");
     }
+    notifySyncedAt(res);
     return res;
   }
 
@@ -66,5 +86,6 @@ export async function callPortalApi<T>(
     throw new PortalApiError(code, envelope.error?.message || "Portal API request failed.");
   }
 
+  notifySyncedAt(envelope);
   return envelope;
 }

@@ -27,7 +27,11 @@ export async function onRequest(context: PagesFunctionContext): Promise<Response
     GAS_EXEC_URL: String(context.env.GAS_EXEC_URL || ""),
     PROXY_SECRET: String(context.env.PROXY_SECRET || ""),
     ALLOWED_ORIGINS: configuredOrigins.join(","),
-    EDGE_CACHE_TTL_SEC: String(context.env.EDGE_CACHE_TTL_SEC || "180")
+    EDGE_CACHE_TTL_SEC: String(context.env.EDGE_CACHE_TTL_SEC || "180"),
+    SUPABASE_URL: context.env.SUPABASE_URL ? String(context.env.SUPABASE_URL) : undefined,
+    SUPABASE_PUBLISHABLE_KEY: context.env.SUPABASE_PUBLISHABLE_KEY ? String(context.env.SUPABASE_PUBLISHABLE_KEY) : undefined,
+    SUPABASE_SYNC_URL: context.env.SUPABASE_SYNC_URL ? String(context.env.SUPABASE_SYNC_URL) : undefined,
+    SUPABASE_SYNC_SECRET: context.env.SUPABASE_SYNC_SECRET ? String(context.env.SUPABASE_SYNC_SECRET) : undefined
   };
 
   return handleWorkerRequest(context.request, effectiveEnv);

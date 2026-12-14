@@ -13,7 +13,9 @@ var PORTAL_CONFIG_KEYS = {
   PROXY_SECRET: "PROXY_SECRET",
   REQUIRE_PROXY_SECRET: "REQUIRE_PROXY_SECRET",
   ENVIRONMENT_MODE: "ENVIRONMENT_MODE",
-  TIERED_DRIVERS: "TIERED_DRIVERS"
+  TIERED_DRIVERS: "TIERED_DRIVERS",
+  SUPABASE_SYNC_URL: "SUPABASE_SYNC_URL",
+  SUPABASE_SYNC_SECRET: "SUPABASE_SYNC_SECRET"
 };
 
 var ADMIN_TABS = {
@@ -68,6 +70,8 @@ function getPortalConfig(overrideProps) {
     requireProxySecret: requireProxy,
     environmentMode: envMode,
     tieredDrivers: tieredDrivers,
+    supabaseSyncUrl: String(raw.SUPABASE_SYNC_URL || "").trim(),
+    supabaseSyncSecret: String(raw.SUPABASE_SYNC_SECRET || "").trim(),
     timezone: PORTAL_TIMEZONE
   };
 }

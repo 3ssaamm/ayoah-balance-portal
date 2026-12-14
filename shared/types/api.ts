@@ -9,6 +9,7 @@ export type PortalAction =
   | "login"
   | "demoLogin"
   | "changePassword"
+  | "syncSupabase"
   | "me"
   | "overview"
   | "dailyMonths"
@@ -30,6 +31,7 @@ export interface ApiMeta {
   generatedAt: string;
   env: EnvironmentMode;
   cacheKey?: string;
+  syncedAt?: string | null;
 }
 
 export interface ApiEnvelope<T> {

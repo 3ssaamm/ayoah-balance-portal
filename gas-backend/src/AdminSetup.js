@@ -141,7 +141,7 @@ function installPortalTriggers() {
       ScriptApp.deleteTrigger(triggers[i]);
     }
   }
-  ScriptApp.newTrigger(fnName).timeBased().everyMinutes(30).create();
+  ScriptApp.newTrigger(fnName).timeBased().everyMinutes(15).create();
 }
 
 function scheduledPortalSync() {

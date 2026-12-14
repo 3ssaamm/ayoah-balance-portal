@@ -147,4 +147,91 @@ describe("Cloudflare Worker Proxy", () => {
     );
     expect(blocked.status).toBe(429);
   });
+
+  it("routes requests through Supabase gateway when SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY are set", async () => {
+    const sbEnv: WorkerEnv = {
+      ...ENV,
+      SUPABASE_URL: "https://proj.supabase.co",
+      SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test"
+    };
+    const opsJwt = "header." + btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })) + ".sig";
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes("/auth/v1/token")) {
+        return new Response(
+          JSON.stringify({
+            access_token: opsJwt,
+            expires_in: 3600,
+            user: {
+              id: "u_ops",
+              email: "ops@ayoahgo.com",
+              app_metadata: { role: "ops", display_name: "Ops User" }
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/auth/v1/user")) {
+        return new Response(
+          JSON.stringify({
+            id: "u_ops",
+            email: "ops@ayoahgo.com",
+            app_metadata: { role: "ops", display_name: "Ops User" }
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("portal_sync_status")) {
+        return new Response(JSON.stringify([{ last_synced_at: "2026-12-14T23:00:00Z" }]), { status: 200 });
+      }
+      if (url.includes("portal_snapshots?snapshot_key=eq.overview")) {
+        return new Response(JSON.stringify([{ payload: { kpis: { totalCredit: 95000 } } }]), { status: 200 });
+      }
+      expect(init).toBeDefined();
+      return new Response("[]", { status: 200 });
+    };
+
+    const loginRes = await handleWorkerRequest(
+      new Request("https://proxy.example.com/", {
+        method: "POST",
+        headers: { Origin: "http://localhost:5173", "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "login", payload: { email: "ops@ayoahgo.com", password: "Secret123!" } })
+      }),
+      sbEnv,
+      { fetchFn: mockFetch }
+    );
+    const loginJson = (await loginRes.json()) as { ok: boolean; data: { token: string; user: { role: string } } };
+    expect(loginJson.ok).toBe(true);
+    expect(loginJson.data.user.role).toBe("ops");
+
+    // Ops user denied admin-only systemHealth cleanly
+    const deniedRes = await handleWorkerRequest(
+      new Request("https://proxy.example.com/", {
+        method: "POST",
+        headers: { Origin: "http://localhost:5173", Authorization: `Bearer ${opsJwt}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "systemHealth", payload: {} })
+      }),
+      sbEnv,
+      { fetchFn: mockFetch }
+    );
+    const deniedJson = (await deniedRes.json()) as { ok: boolean; error: { code: string } };
+    expect(deniedJson.ok).toBe(false);
+    expect(deniedJson.error.code).toBe("FORBIDDEN");
+
+    // Overview reads cleanly with syncedAt metadata
+    const ovRes = await handleWorkerRequest(
+      new Request("https://proxy.example.com/", {
+        method: "POST",
+        headers: { Origin: "http://localhost:5173", Authorization: `Bearer ${opsJwt}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "overview", payload: {} })
+      }),
+      sbEnv,
+      { fetchFn: mockFetch }
+    );
+    const ovJson = (await ovRes.json()) as { ok: boolean; data: { kpis: { totalCredit: number } }; meta: { syncedAt: string } };
+    expect(ovJson.ok).toBe(true);
+    expect(ovJson.data.kpis.totalCredit).toBe(95000);
+    expect(ovJson.meta.syncedAt).toBe("2026-12-14T23:00:00Z");
+  });
 });

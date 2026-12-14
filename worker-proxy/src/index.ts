@@ -1,8 +1,14 @@
+import { handleSupabaseAction, runScheduledSupabaseSync } from "./supabaseGateway";
+
 export interface WorkerEnv {
   GAS_EXEC_URL: string;
   PROXY_SECRET: string;
   ALLOWED_ORIGINS: string;
   EDGE_CACHE_TTL_SEC?: string;
+  SUPABASE_URL?: string;
+  SUPABASE_PUBLISHABLE_KEY?: string;
+  SUPABASE_SYNC_URL?: string;
+  SUPABASE_SYNC_SECRET?: string;
 }
 
 const CACHEABLE_ACTIONS = new Set([
@@ -103,10 +109,14 @@ export async function handleWorkerRequest(
   const fetchImpl = deps?.fetchFn || fetch;
   const edgeCache = deps?.cache ?? (typeof caches !== "undefined" ? (caches as unknown as { default: Cache }).default : undefined);
   const nowMs = deps?.nowMs ?? Date.now();
+  const useSupabase = Boolean(String(env.SUPABASE_URL || "").trim() && String(env.SUPABASE_PUBLISHABLE_KEY || "").trim());
 
   if (request.method === "GET") {
     const url = new URL(request.url);
     if (url.searchParams.get("action") === "health") {
+      if (useSupabase) {
+        return handleSupabaseAction("health", {}, "", false, env, corsHeaders, fetchImpl);
+      }
       const upstream = await fetchImpl(`${String(env.GAS_EXEC_URL || "").trim()}?action=health`, {
         method: "GET",
         redirect: "follow"
@@ -146,6 +156,19 @@ export async function handleWorkerRequest(
   const authHeader = request.headers.get("Authorization") || "";
   const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : String(body.token || "");
   const forceRefresh = Boolean(body.forceRefresh);
+
+  if (useSupabase) {
+    return handleSupabaseAction(
+      action,
+      (body.payload as Record<string, unknown>) || {},
+      bearerToken,
+      forceRefresh,
+      env,
+      corsHeaders,
+      fetchImpl
+    );
+  }
+
   const ttlSec = Math.max(30, parseInt(env.EDGE_CACHE_TTL_SEC || "180", 10) || 180);
 
   let cacheRequest: Request | null = null;
@@ -215,5 +238,8 @@ export async function handleWorkerRequest(
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     return handleWorkerRequest(request, env);
+  },
+  async scheduled(_event: unknown, env: WorkerEnv, ctx: { waitUntil: (promise: Promise<unknown>) => void }): Promise<void> {
+    ctx.waitUntil(runScheduledSupabaseSync(env));
   }
 };

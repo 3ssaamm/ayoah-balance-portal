@@ -604,11 +604,20 @@ export async function handleMockRequest<T>(
   if (action === "driverPayslip") return { ok: true, data: buildDriverPayslip(payload.weekKey as string | undefined, String(payload.driverName || "Marcus Vance")) as unknown as T, meta };
   if (action === "ledgers") return { ok: true, data: buildLedgersResponse() as unknown as T, meta };
   if (action === "systemHealth") return { ok: true, data: buildSystemHealthResponse() as unknown as T, meta };
-  if (action === "refreshIndex") {
+  if (action === "refreshIndex" || action === "syncSupabase") {
+    const nowIso = new Date().toISOString();
     return {
       ok: true,
-      data: { indexedMonths: 3, indexedWeeks: 2, reParsedMonths: 1, cachedRollupDays: 68, cacheVersion: "v" + Date.now(), refreshedAt: new Date().toISOString() } as unknown as T,
-      meta: { ...meta, cached: false }
+      data: {
+        indexedMonths: 3,
+        indexedWeeks: 2,
+        reParsedMonths: 1,
+        cachedRollupDays: 68,
+        cacheVersion: "v" + Date.now(),
+        syncedAt: nowIso,
+        refreshedAt: nowIso
+      } as unknown as T,
+      meta: { ...meta, cached: false, syncedAt: nowIso }
     };
   }
 
