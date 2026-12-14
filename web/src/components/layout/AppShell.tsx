@@ -5,6 +5,7 @@ import {
   CalendarDays,
   CreditCard,
   FileSpreadsheet,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -14,9 +15,11 @@ import {
   Sun,
   X
 } from "lucide-react";
+import { PORTAL_ENV } from "../../config/env";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme, type ThemePreference } from "../../context/ThemeContext";
 import { AyoahLogo } from "../brand/AyoahLogo";
+import { ChangePasswordModal } from "../auth/ChangePasswordModal";
 
 interface NavItem {
   to: string;
@@ -52,6 +55,7 @@ export function AppShell({
   const { user, logout, hasRole } = useAuth();
   const { preference, setPreference } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
 
   const visibleNav = NAV_ITEMS.filter((item) => hasRole(item.roles));
 
@@ -93,14 +97,31 @@ export function AppShell({
             <div className="truncate text-xs font-semibold text-[var(--ink-primary)]">{user?.displayName}</div>
             <div className="truncate text-[11px] text-[var(--ink-muted)] uppercase">{user?.role}</div>
           </div>
-          <button
-            type="button"
-            onClick={logout}
-            title="Sign out"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-rose-500/40 hover:text-rose-500"
-          >
-            <LogOut className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            {PORTAL_ENV.environmentMode === "production" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  setPasswordModalOpen(true);
+                }}
+                title="Change password"
+                aria-label="Change password"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-[#D4AF37]/50 hover:text-[#856814] dark:hover:text-[#F0DC82]"
+              >
+                <KeyRound className="h-4 w-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={logout}
+              title="Sign out"
+              aria-label="Sign out"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-rose-500/40 hover:text-rose-500"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -214,6 +235,8 @@ export function AppShell({
           </NavLink>
         ))}
       </nav>
+
+      <ChangePasswordModal open={passwordModalOpen} onClose={() => setPasswordModalOpen(false)} />
     </div>
   );
 }

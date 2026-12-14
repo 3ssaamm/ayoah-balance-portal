@@ -7,6 +7,7 @@
 
 function getFleetOverviewData(config, options) {
   var force = Boolean(options && options.forceRefresh);
+  var skipSync = Boolean(options && options.skipIndexSync);
   var cache = getScriptCacheSafe();
   var ver = getCacheVersion();
   var cacheKey = "overview_" + ver;
@@ -17,11 +18,19 @@ function getFleetOverviewData(config, options) {
   }
 
   var ssAdmin = getAdminSpreadsheet(config);
+  if (force && !skipSync) {
+    refreshPortalIndexAndCache(config, false);
+    ver = getCacheVersion();
+    cacheKey = "overview_" + ver;
+  }
+
   var indexEntries = readDriveIndex(ssAdmin);
   var rollupRows = readFleetRollupCacheRows(ssAdmin);
 
   if (indexEntries.length === 0 || rollupRows.length === 0) {
     refreshPortalIndexAndCache(config, false);
+    ver = getCacheVersion();
+    cacheKey = "overview_" + ver;
     indexEntries = readDriveIndex(ssAdmin);
     rollupRows = readFleetRollupCacheRows(ssAdmin);
   }
@@ -43,7 +52,7 @@ function getFleetOverviewData(config, options) {
   try {
     var weeks = indexEntries.filter(function (e) { return e.kind === "weekly_payroll"; });
     if (weeks.length > 0) {
-      var latestWeek = getWeeklyPayrollData(config, weeks[0].key, { forceRefresh: force }).data;
+      var latestWeek = getWeeklyPayrollData(config, weeks[0].key, { forceRefresh: force, skipIndexSync: true }).data;
       activeWeekSnapshot = {
         weekKey: latestWeek.week.weekKey,
         label: latestWeek.week.label,

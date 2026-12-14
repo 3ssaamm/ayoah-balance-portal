@@ -83,7 +83,13 @@ describe("Cloudflare Worker Proxy", () => {
     expect(res2.headers.get("X-Portal-Edge-Cache")).toBe("HIT");
     expect(fetchCalls).toBe(1);
 
-    // forceRefresh bypasses edge cache
+    // forceRefresh bypasses edge cache read AND overwrites cached value for subsequent reads
+    const mockFetchUpdated: typeof fetch = async (_input, init) => {
+      fetchCalls++;
+      const forwarded = JSON.parse(String(init?.body || "{}"));
+      expect(forwarded.forceRefresh).toBe(true);
+      return new Response(JSON.stringify({ ok: true, data: { total: 99 }, meta: { cached: false } }), { status: 200 });
+    };
     const req3 = new Request("https://proxy.example.com/", {
       method: "POST",
       headers: {
@@ -93,8 +99,23 @@ describe("Cloudflare Worker Proxy", () => {
       },
       body: JSON.stringify({ action: "overview", payload: {}, forceRefresh: true })
     });
-    const res3 = await handleWorkerRequest(req3, ENV, { cache, fetchFn: mockFetch });
+    const res3 = await handleWorkerRequest(req3, ENV, { cache, fetchFn: mockFetchUpdated });
     expect(res3.headers.get("X-Portal-Edge-Cache")).toBe("MISS");
+    expect(fetchCalls).toBe(2);
+
+    const req4 = new Request("https://proxy.example.com/", {
+      method: "POST",
+      headers: {
+        Origin: "http://localhost:5173",
+        Authorization: "Bearer tok_user_123",
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ action: "overview", payload: {} })
+    });
+    const res4 = await handleWorkerRequest(req4, ENV, { cache, fetchFn: mockFetchUpdated });
+    expect(res4.headers.get("X-Portal-Edge-Cache")).toBe("HIT");
+    const json4 = (await res4.json()) as { data: { total: number } };
+    expect(json4.data.total).toBe(99);
     expect(fetchCalls).toBe(2);
   });
 

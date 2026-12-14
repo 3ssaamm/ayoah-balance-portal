@@ -14,6 +14,7 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<void>;
   demoLogin: () => Promise<void>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   logout: () => void;
   hasRole: (allowed: PortalRole[]) => boolean;
 }
@@ -77,6 +78,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (env.data) persistSession(env.data);
   };
 
+  const changePassword = async (currentPassword: string, newPassword: string) => {
+    const env = await callPortalApi<LoginResponse>(
+      "changePassword",
+      { currentPassword, newPassword },
+      { token: session?.token ?? null }
+    );
+    if (env.data) persistSession(env.data);
+  };
+
   const hasRole = useCallback(
     (allowed: PortalRole[]) => Boolean(session?.user && allowed.includes(session.user.role)),
     [session]
@@ -90,6 +100,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAuthenticated: Boolean(session?.token),
         login,
         demoLogin,
+        changePassword,
         logout,
         hasRole
       }}

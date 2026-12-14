@@ -149,18 +149,20 @@ export async function handleWorkerRequest(
   const ttlSec = Math.max(30, parseInt(env.EDGE_CACHE_TTL_SEC || "180", 10) || 180);
 
   let cacheRequest: Request | null = null;
-  if (edgeCache && CACHEABLE_ACTIONS.has(action) && bearerToken && !forceRefresh) {
+  if (edgeCache && CACHEABLE_ACTIONS.has(action) && bearerToken) {
     const keyMaterial = JSON.stringify({ action, payload: body.payload || {}, tokenHash: await sha256Hex(bearerToken) });
     const cacheHash = await sha256Hex(keyMaterial);
     cacheRequest = new Request(`https://portal-edge-cache.internal/${action}/${cacheHash}`, { method: "GET" });
 
-    const cachedResp = await edgeCache.match(cacheRequest);
-    if (cachedResp) {
-      const cloned = new Response(cachedResp.body, cachedResp);
-      const outHeaders = new Headers(cloned.headers);
-      Object.entries(corsHeaders).forEach(([k, v]) => outHeaders.set(k, v));
-      outHeaders.set("X-Portal-Edge-Cache", "HIT");
-      return new Response(cloned.body, { status: cloned.status, headers: outHeaders });
+    if (!forceRefresh) {
+      const cachedResp = await edgeCache.match(cacheRequest);
+      if (cachedResp) {
+        const cloned = new Response(cachedResp.body, cachedResp);
+        const outHeaders = new Headers(cloned.headers);
+        Object.entries(corsHeaders).forEach(([k, v]) => outHeaders.set(k, v));
+        outHeaders.set("X-Portal-Edge-Cache", "HIT");
+        return new Response(cloned.body, { status: cloned.status, headers: outHeaders });
+      }
     }
   }
 

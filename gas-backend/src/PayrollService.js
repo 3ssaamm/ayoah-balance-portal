@@ -41,6 +41,7 @@ function _getIndexedWeeks(config, ssAdmin) {
 
 function listPayrollWeeksData(config, options) {
   var force = Boolean(options && options.forceRefresh);
+  var skipSync = Boolean(options && options.skipIndexSync);
   var cache = getScriptCacheSafe();
   var ver = getCacheVersion();
   var cacheKey = "payrollWeeks_" + ver;
@@ -50,6 +51,11 @@ function listPayrollWeeksData(config, options) {
   }
 
   var ssAdmin = getAdminSpreadsheet(config);
+  if (force && !skipSync) {
+    refreshPortalIndexAndCache(config, false);
+    ver = getCacheVersion();
+    cacheKey = "payrollWeeks_" + ver;
+  }
   var weeks = _getIndexedWeeks(config, ssAdmin).map(_formatWeekMeta);
   if (cache) cachePutChunked(cache, cacheKey, weeks, 900);
   return { data: weeks, cached: false, cacheKey: cacheKey };
@@ -57,7 +63,11 @@ function listPayrollWeeksData(config, options) {
 
 function getWeeklyPayrollData(config, weekKey, options) {
   var force = Boolean(options && options.forceRefresh);
+  var skipSync = Boolean(options && options.skipIndexSync);
   var ssAdmin = getAdminSpreadsheet(config);
+  if (force && !skipSync) {
+    refreshPortalIndexAndCache(config, false);
+  }
   var entries = _getIndexedWeeks(config, ssAdmin);
   if (entries.length === 0) {
     var err = new Error("No weekly payroll spreadsheets found in DriveIndex.");
@@ -155,7 +165,10 @@ function getDriverPayslipData(config, weekKey, driverName, options) {
     var monthKeys = startMk === endMk ? [startMk] : [startMk, endMk];
     for (var m = 0; m < monthKeys.length; m++) {
       try {
-        var mRes = getDailyBalanceMonthData(config, monthKeys[m], options);
+        var mRes = getDailyBalanceMonthData(config, monthKeys[m], {
+          forceRefresh: Boolean(options && options.forceRefresh),
+          skipIndexSync: true
+        });
         var rows = mRes.data.rows;
         for (var r = 0; r < rows.length; r++) {
           var row = rows[r];

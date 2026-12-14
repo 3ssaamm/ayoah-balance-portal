@@ -153,4 +153,106 @@ describe("Router.js — Proxy Guard, Auth Gate & RBAC Dispatch", () => {
     expect(res.data.user.role).toBe("admin");
     expect(res.meta.env).toBe("sandbox");
   });
+
+  it("supports self-service changePassword in production and rejects in sandbox or on bad input", () => {
+    const now = 1765000000;
+    const mutableUsers = usersList.map((u) => ({ ...u }));
+    let updatedCalls = 0;
+
+    const loginRes = router.dispatchPortalRequest(
+      {
+        action: "login",
+        proxySecret: TEST_CONFIG.proxySecret,
+        payload: { email: "ops@ayoahgo.com", password: "AdminPass!99" }
+      },
+      { config: TEST_CONFIG, nowSec: now, services: { getUsersList: () => mutableUsers, onLoginSuccess: () => {} } }
+    );
+    expect(loginRes.ok).toBe(true);
+
+    // Reject in sandbox
+    const sandboxDenied = router.dispatchPortalRequest(
+      {
+        action: "changePassword",
+        proxySecret: TEST_CONFIG.proxySecret,
+        token: loginRes.data.token,
+        payload: { currentPassword: "AdminPass!99", newPassword: "NewStrongPass!2026" }
+      },
+      { config: { ...TEST_CONFIG, environmentMode: "sandbox" }, nowSec: now + 5 }
+    );
+    expect(sandboxDenied.ok).toBe(false);
+    expect(sandboxDenied.error.code).toBe("FORBIDDEN");
+
+    // Reject short new password
+    const shortErr = router.dispatchPortalRequest(
+      {
+        action: "changePassword",
+        proxySecret: TEST_CONFIG.proxySecret,
+        token: loginRes.data.token,
+        payload: { currentPassword: "AdminPass!99", newPassword: "short" }
+      },
+      { config: TEST_CONFIG, nowSec: now + 5, services: { getUsersList: () => mutableUsers } }
+    );
+    expect(shortErr.ok).toBe(false);
+    expect(shortErr.error.code).toBe("BAD_REQUEST");
+
+    // Reject wrong current password
+    const wrongCur = router.dispatchPortalRequest(
+      {
+        action: "changePassword",
+        proxySecret: TEST_CONFIG.proxySecret,
+        token: loginRes.data.token,
+        payload: { currentPassword: "WrongPassword!", newPassword: "NewStrongPass!2026" }
+      },
+      { config: TEST_CONFIG, nowSec: now + 5, services: { getUsersList: () => mutableUsers } }
+    );
+    expect(wrongCur.ok).toBe(false);
+    expect(wrongCur.error.code).toBe("INVALID_CREDENTIALS");
+
+    // Succeed in production and update stored salt/hash
+    const okChange = router.dispatchPortalRequest(
+      {
+        action: "changePassword",
+        proxySecret: TEST_CONFIG.proxySecret,
+        token: loginRes.data.token,
+        payload: { currentPassword: "AdminPass!99", newPassword: "NewStrongPass!2026" }
+      },
+      {
+        config: TEST_CONFIG,
+        nowSec: now + 10,
+        services: {
+          getUsersList: () => mutableUsers,
+          updateUserPassword: (_cfg, rowIndex, newSalt, newHash) => {
+            updatedCalls++;
+            const target = mutableUsers.find((u) => u.rowIndex === rowIndex);
+            target.passwordSalt = newSalt;
+            target.passwordHash = newHash;
+          }
+        }
+      }
+    );
+    expect(okChange.ok).toBe(true);
+    expect(updatedCalls).toBe(1);
+    expect(okChange.data.token).toBeTruthy();
+
+    // Old password now fails; new password succeeds
+    const oldFails = router.dispatchPortalRequest(
+      {
+        action: "login",
+        proxySecret: TEST_CONFIG.proxySecret,
+        payload: { email: "ops@ayoahgo.com", password: "AdminPass!99" }
+      },
+      { config: TEST_CONFIG, nowSec: now + 20, services: { getUsersList: () => mutableUsers, onLoginSuccess: () => {} } }
+    );
+    expect(oldFails.ok).toBe(false);
+
+    const newWorks = router.dispatchPortalRequest(
+      {
+        action: "login",
+        proxySecret: TEST_CONFIG.proxySecret,
+        payload: { email: "ops@ayoahgo.com", password: "NewStrongPass!2026" }
+      },
+      { config: TEST_CONFIG, nowSec: now + 25, services: { getUsersList: () => mutableUsers, onLoginSuccess: () => {} } }
+    );
+    expect(newWorks.ok).toBe(true);
+  });
 });

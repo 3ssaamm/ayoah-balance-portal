@@ -8,6 +8,7 @@ export type PortalAction =
   | "health"
   | "login"
   | "demoLogin"
+  | "changePassword"
   | "me"
   | "overview"
   | "dailyMonths"

@@ -16,6 +16,9 @@ function _rAuth() {
         parseUsersGrid: parseUsersGrid,
         authenticateCredentials: authenticateCredentials,
         signSessionToken: signSessionToken,
+        verifyPassword: verifyPassword,
+        hashPassword: hashPassword,
+        generateRandomHex: generateRandomHex,
         SESSION_TTL_SECONDS: SESSION_TTL_SECONDS
       }
     : require("./Auth");
@@ -137,6 +140,82 @@ function dispatchPortalRequest(requestBody, deps) {
       }, null, { env: envMode });
     }
 
+    if (action === "changePassword") {
+      if (envMode === "sandbox") {
+        var sErr = new Error("Password updates are disabled in sandbox mode.");
+        sErr.code = "FORBIDDEN";
+        throw sErr;
+      }
+      _rCfg().assertConfigKeys(cfg, ["portalAdminSheetId", "hmacSecret"]);
+      var currentPassword = String(payload.currentPassword || "");
+      var newPassword = String(payload.newPassword || "");
+      if (!currentPassword || newPassword.length < 10) {
+        var lenErr = new Error("New password must be at least 10 characters long.");
+        lenErr.code = "BAD_REQUEST";
+        throw lenErr;
+      }
+      if (newPassword === currentPassword) {
+        var sameErr = new Error("New password must differ from your current password.");
+        sameErr.code = "BAD_REQUEST";
+        throw sameErr;
+      }
+
+      var allUsers = services.getUsersList ? services.getUsersList(cfg) : _loadUsersFromAdminSheet(cfg);
+      var targetUser = null;
+      var targetEmail = String(session.email || "").trim().toLowerCase();
+      for (var uIdx = 0; uIdx < allUsers.length; uIdx++) {
+        if (allUsers[uIdx].email === targetEmail) {
+          targetUser = allUsers[uIdx];
+          break;
+        }
+      }
+      if (!targetUser || !targetUser.isActive) {
+        var uErr = new Error("Active portal user record not found.");
+        uErr.code = "UNAUTHORIZED";
+        throw uErr;
+      }
+      if (!_rAuth().verifyPassword(currentPassword, targetUser.passwordSalt, targetUser.passwordHash)) {
+        var curErr = new Error("Current password is incorrect.");
+        curErr.code = "INVALID_CREDENTIALS";
+        throw curErr;
+      }
+
+      var newSalt = _rAuth().generateRandomHex(16);
+      var newHash = _rAuth().hashPassword(newPassword, newSalt);
+      if (services.updateUserPassword) {
+        services.updateUserPassword(cfg, targetUser.rowIndex, newSalt, newHash);
+      } else {
+        _updateUserPasswordInAdminSheet(cfg, targetUser.rowIndex, newSalt, newHash);
+      }
+
+      _rLock().appendAuditLog(cfg, {
+        email: targetUser.email,
+        role: targetUser.role,
+        action: "changePassword",
+        status: "success",
+        meta: "Password updated"
+      });
+
+      var reissued = _rAuth().signSessionToken({
+        userId: targetUser.userId,
+        email: targetUser.email,
+        displayName: targetUser.displayName,
+        role: targetUser.role,
+        env: envMode
+      }, cfg.hmacSecret, _rAuth().SESSION_TTL_SECONDS, nowSec);
+
+      return _buildEnvelope(true, {
+        token: reissued.token,
+        expiresAt: reissued.expiresAt,
+        user: {
+          userId: targetUser.userId,
+          email: targetUser.email,
+          displayName: targetUser.displayName,
+          role: targetUser.role
+        }
+      }, null, { env: envMode });
+    }
+
     if (action === "overview") {
       _rAuth().requireRole(session, ["owner", "admin", "ops", "dispatcher"]);
       var overviewRes = services.getFleetOverview
@@ -247,6 +326,20 @@ function _loadUsersFromAdminSheet(cfg) {
   if (!sheet || sheet.getLastRow() < 2) return [];
   var grid = sheet.getRange(1, 1, sheet.getLastRow(), 9).getValues();
   return _rAuth().parseUsersGrid(grid);
+}
+
+function _updateUserPasswordInAdminSheet(cfg, rowIndex, newSalt, newHash) {
+  if (!rowIndex || rowIndex < 2) {
+    throw new Error("Invalid user row index for password update.");
+  }
+  _rLock().withScriptLock(function () {
+    var ss = _rLock().getAdminSpreadsheet(cfg);
+    var sheet = ss.getSheetByName(_rCfg().ADMIN_TABS.USERS);
+    if (!sheet) {
+      throw new Error("Portal Users sheet not found.");
+    }
+    sheet.getRange(rowIndex, 5, 1, 2).setValues([[newSalt, newHash]]);
+  }, 10000);
 }
 
 function _recordLoginSuccess(cfg, authResult) {

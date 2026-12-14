@@ -284,15 +284,19 @@ function _extractWeeklyPeriodMeta(ss, file) {
   };
 }
 
-function _scanWeeklyReportsFromDrive(weeklyFolderId, existingWeeklyById) {
+function _scanWeeklyReportsFromDrive(weeklyFolderId, existingWeeklyById, excludedFileIds) {
   var discovered = [];
   var folder = DriveApp.getFolderById(weeklyFolderId);
+  var excluded = excludedFileIds || {};
 
   function walkWeekly(f) {
     var files = f.getFilesByType(MimeType.GOOGLE_SHEETS);
     while (files.hasNext()) {
       var file = files.next();
       var fileId = file.getId();
+      if (excluded[fileId]) {
+        continue;
+      }
       var modIso = file.getLastUpdated().toISOString();
       var cached = existingWeeklyById[fileId];
 
@@ -302,8 +306,11 @@ function _scanWeeklyReportsFromDrive(weeklyFolderId, existingWeeklyById) {
       }
 
       var ss = SpreadsheetApp.openById(fileId);
-      // Only include spreadsheets that look like AYOAH weekly payroll sheets
-      if (!ss.getSheetByName("Settings") && !ss.getSheetByName("PaySlip")) {
+      // Require weekly payroll structure; exclude Master Database (Settings + Loans)
+      var hasPaySlip = Boolean(ss.getSheetByName("PaySlip"));
+      var hasAdvances = Boolean(ss.getSheetByName("Advances"));
+      var hasSettingsOnly = Boolean(ss.getSheetByName("Settings")) && !Boolean(ss.getSheetByName("Loans"));
+      if (!hasPaySlip && !hasAdvances && !hasSettingsOnly) {
         continue;
       }
       var meta = _extractWeeklyPeriodMeta(ss, file);
@@ -385,10 +392,14 @@ function refreshPortalIndexAndCache(config, forceFullRebuild) {
       warnings.push("DailyBalanceFolder inaccessible: " + e.message);
     }
   }
+  var excludedWeeklyIds = {};
+  if (config.masterDbId) excludedWeeklyIds[config.masterDbId] = true;
+  if (config.portalAdminSheetId) excludedWeeklyIds[config.portalAdminSheetId] = true;
+
   var discoveredWeeks = [];
   if (config.weeklyReportsFolderId) {
     try {
-      discoveredWeeks = _scanWeeklyReportsFromDrive(config.weeklyReportsFolderId, existingWeeklyById);
+      discoveredWeeks = _scanWeeklyReportsFromDrive(config.weeklyReportsFolderId, existingWeeklyById, excludedWeeklyIds);
     } catch (e) {
       warnings.push("WeeklyReportsFolder inaccessible: " + e.message);
     }

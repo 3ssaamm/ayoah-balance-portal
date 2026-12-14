@@ -584,6 +584,14 @@ export async function handleMockRequest<T>(
     return { ok: true, data: resp as unknown as T, meta };
   }
 
+  if (action === "changePassword") {
+    return {
+      ok: false,
+      error: { code: "FORBIDDEN", message: "Password updates are disabled in sandbox/demo mode." },
+      meta
+    };
+  }
+
   if (action === "me") {
     return { ok: true, data: { user: DEMO_USER, expiresAt: new Date(Date.now() + 8 * 3600 * 1000).toISOString() } as unknown as T, meta };
   }

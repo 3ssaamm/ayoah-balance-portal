@@ -29,6 +29,7 @@ function _getIndexedMonths(config, ssAdmin) {
 
 function listDailyBalanceMonths(config, options) {
   var force = Boolean(options && options.forceRefresh);
+  var skipSync = Boolean(options && options.skipIndexSync);
   var cache = getScriptCacheSafe();
   var ver = getCacheVersion();
   var cacheKey = "dailyMonths_" + ver;
@@ -39,6 +40,11 @@ function listDailyBalanceMonths(config, options) {
   }
 
   var ssAdmin = getAdminSpreadsheet(config);
+  if (force && !skipSync) {
+    refreshPortalIndexAndCache(config, false);
+    ver = getCacheVersion();
+    cacheKey = "dailyMonths_" + ver;
+  }
   var months = _getIndexedMonths(config, ssAdmin).map(_formatMonthMeta);
   if (cache) cachePutChunked(cache, cacheKey, months, 900);
   return { data: months, cached: false, cacheKey: cacheKey };
@@ -46,7 +52,11 @@ function listDailyBalanceMonths(config, options) {
 
 function getDailyBalanceMonthData(config, monthKey, options) {
   var force = Boolean(options && options.forceRefresh);
+  var skipSync = Boolean(options && options.skipIndexSync);
   var ssAdmin = getAdminSpreadsheet(config);
+  if (force && !skipSync) {
+    refreshPortalIndexAndCache(config, false);
+  }
   var entries = _getIndexedMonths(config, ssAdmin);
   if (entries.length === 0) {
     var err = new Error("No monthly Daily Balance sheets found in DriveIndex.");
