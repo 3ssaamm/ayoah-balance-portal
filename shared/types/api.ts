@@ -8,6 +8,8 @@ export type PortalAction =
   | "health"
   | "login"
   | "demoLogin"
+  | "refreshSession"
+  | "requestPasswordReset"
   | "changePassword"
   | "syncSupabase"
   | "me"
@@ -33,7 +35,9 @@ export type PortalAction =
   | "exchangeRate"
   | "createPayslipShareLink"
   | "getSharedPayslip"
-  | "myPayslips";
+  | "myPayslips"
+  | "driverProfile"
+  | "searchIndex";
 
 export interface ApiError {
   code: string;
@@ -70,6 +74,7 @@ export interface LoginRequest {
 
 export interface LoginResponse {
   token: string;
+  refreshToken?: string | null;
   expiresAt: string;
   user: AuthUser;
 }
@@ -126,12 +131,28 @@ export interface FleetFreshness {
   source: "incremental_daily_balance";
 }
 
+export type OverviewPeriod = "this_month" | "last_month" | "last_30_days" | "this_year" | "all_time";
+
+export interface TopDriverRow {
+  driverName: string;
+  grossFare: number;
+  cash: number;
+  balance: number;
+  trips: number;
+  hours: number;
+  avgPerHour: number;
+  daysWorked: number;
+}
+
 export interface FleetOverviewResponse {
+  period?: OverviewPeriod;
+  periodLabel?: string;
   kpis: FleetKpis;
   dailySeries: RollupPoint[];
   monthlySeries: RollupPoint[];
   yearlySeries: RollupPoint[];
   activeWeekSnapshot: ActiveWeekSnapshot | null;
+  topDrivers?: TopDriverRow[];
   freshness: FleetFreshness;
 }
 
@@ -213,6 +234,7 @@ export interface WeeklyPayrollMeta {
   payPeriodEnd: string | null;
   saturdayStamp: string | null;
   modifiedTime: string;
+  isLiveEstimate?: boolean;
 }
 
 export interface WeeklySettingsRow {
@@ -600,4 +622,44 @@ export interface DriverMyPayslipsResponse {
   driverName: string;
   weeks: WeeklyPayrollMeta[];
   selectedPayslip: SharedDriverPayslipView | null;
+  activeLoans?: LoanRecord[];
+  promo?: DriverPromoRecord | null;
+}
+
+export interface DriverProfileResponse {
+  driverName: string;
+  promo: DriverPromoRecord | null;
+  loans: LoanRecord[];
+  monthlyHistory: Array<{
+    monthKey: string;
+    label: string;
+    daysWorked: number;
+    grossFare: number;
+    hours: number;
+    trips: number;
+    cash: number;
+    balance: number;
+    avgPerHour: number;
+    cph: number;
+  }>;
+  totals: {
+    grossFare: number;
+    hours: number;
+    trips: number;
+    balance: number;
+    avgPerHour: number;
+    cph: number;
+  };
+  recentPayslips: Array<{
+    week: WeeklyPayrollMeta;
+    driverBalance: number;
+    grossFare: number;
+    trips: number;
+  }>;
+}
+
+export interface SearchIndexResponse {
+  drivers: string[];
+  months: Array<{ monthKey: string; label: string }>;
+  weeks: WeeklyPayrollMeta[];
 }

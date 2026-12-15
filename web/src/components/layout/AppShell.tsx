@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import {
   Activity,
   AlertCircle,
@@ -14,6 +14,7 @@ import {
   Monitor,
   Moon,
   RefreshCw,
+  Search,
   Sun,
   X
 } from "lucide-react";
@@ -23,6 +24,8 @@ import { useAuth } from "../../context/AuthContext";
 import { useTheme, type ThemePreference } from "../../context/ThemeContext";
 import { AyoahLogo } from "../brand/AyoahLogo";
 import { ChangePasswordModal } from "../auth/ChangePasswordModal";
+import { CommandPaletteModal } from "../ui/CommandPaletteModal";
+import { DriverProfileDrawer } from "../drivers/DriverProfileDrawer";
 
 interface NavItem {
   to: string;
@@ -78,14 +81,35 @@ export function AppShell({
 }) {
   const { user, logout, hasRole } = useAuth();
   const { preference, setPreference } = useTheme();
+  const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const canSearch = hasRole(["owner", "admin", "ops", "dispatcher"]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 15000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (!canSearch) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [canSearch]);
+
+  const currentSectionLabel =
+    NAV_ITEMS.find((item) =>
+      item.to === "/" ? location.pathname === "/" : location.pathname.startsWith(item.to)
+    )?.label || "Operations";
 
   const syncedRelativeLabel = formatRelativeSynced(lastSyncedAt, nowMs);
   const syncedTooltip = lastSyncedAt ? `Last synced: ${new Date(lastSyncedAt).toLocaleString()}` : "Sync sheets";
@@ -188,7 +212,7 @@ export function AppShell({
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--surface-header)]/92 backdrop-blur-md px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               aria-label="Open navigation menu"
@@ -197,6 +221,25 @@ export function AppShell({
             >
               <Menu className="h-5 w-5" />
             </button>
+
+            <span className="hidden lg:inline text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)] truncate">
+              {currentSectionLabel}
+            </span>
+
+            {canSearch && (
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                aria-label="Quick search"
+                className="inline-flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] hover:border-[#D4AF37]/60 px-2.5 sm:px-3 py-1.5 text-xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)] min-h-[36px] transition-colors"
+              >
+                <Search className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />
+                <span className="hidden sm:inline">Search drivers, weeks...</span>
+                <kbd className="hidden md:inline-flex items-center rounded border border-[var(--border-subtle)] bg-[var(--surface-card)] px-1.5 py-0.5 text-[10px] font-mono text-[var(--ink-muted)]">
+                  Ctrl K
+                </kbd>
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -301,6 +344,8 @@ export function AppShell({
       </nav>
 
       <ChangePasswordModal open={passwordModalOpen} onClose={() => setPasswordModalOpen(false)} />
+      {canSearch && <CommandPaletteModal open={paletteOpen} onClose={() => setPaletteOpen(false)} />}
+      {canSearch && <DriverProfileDrawer />}
     </div>
   );
 }

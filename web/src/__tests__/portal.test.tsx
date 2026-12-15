@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import type { FleetOverviewResponse, LoansAndPromosResponse, WeeklyPayrollResponse } from "@shared/types/api";
 import { handleMockRequest } from "../api/mockProvider";
+import { invalidatePortalCache } from "../api/client";
 import { resolveTheme } from "../context/ThemeContext";
 import { DataTable } from "../components/ui/DataTable";
 import App from "../App";
@@ -65,13 +66,18 @@ describe("ThemeContext & DataTable", () => {
 
 describe("App — Demo Login & Ops Role Navigation", () => {
   beforeEach(() => {
+    localStorage.clear();
     sessionStorage.clear();
+    invalidatePortalCache();
     window.location.hash = "#/";
   });
 
-  it("signs in via Live Demo button and hides System Health for ops role", async () => {
+  it("signs in via Live Demo button, offers Keep me signed in + Forgot password, and hides System Health for ops", async () => {
     render(<App />);
     expect(screen.getByRole("heading", { name: /Sign in to Operations/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Keep me signed in/i)).toBeChecked();
+    expect(screen.getByRole("button", { name: /Forgot password\?/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Read-Only v1/i)).not.toBeInTheDocument();
 
     // Sign in as ops via email/pass
     fireEvent.change(screen.getByLabelText(/Work Email/i), { target: { value: "ops@ayoah-sandbox.local" } });
@@ -97,7 +103,7 @@ describe("App — Demo Login & Ops Role Navigation", () => {
     expect(screen.queryByText(/Payroll & Bonus/i)).not.toBeInTheDocument();
   });
 
-  it("scopes driver logins strictly to My Weekly Payslips", async () => {
+  it("scopes driver logins to My Weekly Payslips with clean week formatting and Loan/Promo cards", async () => {
     render(<App />);
     fireEvent.change(screen.getByLabelText(/Work Email/i), { target: { value: "driver@ayoah-sandbox.local" } });
     fireEvent.change(screen.getByLabelText(/Password/i), { target: { value: "pass123" } });
@@ -106,11 +112,14 @@ describe("App — Demo Login & Ops Role Navigation", () => {
     await waitFor(() => {
       expect(screen.getByText(/My Weekly Payslips/i)).toBeInTheDocument();
     });
+    expect(screen.getByText(/My Active Loan/i)).toBeInTheDocument();
+    expect(screen.getByText(/My Payout Rate & 95% Promo Status/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Nov 30 – Dec 6, 2026/i).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Fleet Overview/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/^Dispatch$/i)).not.toBeInTheDocument();
   });
 
-  it("verifies clickable Weekly Payroll card with embedded Loans & Promos tab, single Dispatch tab with Efficiency toggle, and Invite tracker", async () => {
+  it("verifies period Overview, 360 Driver Drawer, sticky 8/14-col Payroll + Live Estimate, single Dispatch tab, and Invite tracker", async () => {
     render(<App />);
     fireEvent.change(screen.getByLabelText(/Work Email/i), { target: { value: "owner@ayoah-sandbox.local" } });
     fireEvent.change(screen.getByLabelText(/Password/i), { target: { value: "pass123" } });
@@ -120,16 +129,33 @@ describe("App — Demo Login & Ops Role Navigation", () => {
       expect(screen.getByText(/Fleet Executive Overview/i)).toBeInTheDocument();
     });
 
+    // Overview has period selector + Top Drivers leaderboard
+    expect(screen.getByRole("button", { name: /^This Month$/i })).toBeInTheDocument();
+    expect(screen.getByText(/Top Drivers —/i)).toBeInTheDocument();
+
+    // Clicking a driver name in Top Drivers opens the 360° Driver Profile Drawer
+    fireEvent.click(screen.getByRole("button", { name: /Sofia Morales/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Driver 360° Profile/i)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Close driver profile/i }));
+
     // Clicking Latest Weekly Payroll snapshot navigates directly to Weekly Payroll
     fireEvent.click(screen.getByText(/View Weekly Payroll/i));
     await waitFor(() => {
       expect(screen.getByText(/Weekly Payroll & Payslips/i)).toBeInTheDocument();
     });
 
-    // Clean human-readable week date range & Month/Week picker
-    expect(screen.getByLabelText(/Select Payroll Month/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Select Payroll Week/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/Nov 30 – Dec 6, 2026/i).length).toBeGreaterThan(0);
+    // 8-col compact mode by default + toggle to 14 columns + Live Current Week estimate jump
+    expect(screen.getByRole("button", { name: /Full Audit \(14 cols\)/i })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /^Tolls$/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Full Audit \(14 cols\)/i }));
+    expect(screen.getByRole("columnheader", { name: /^Tolls$/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Live Current Week/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/LIVE ESTIMATE · FROM DAILY BALANCE/i)).toBeInTheDocument();
+    });
 
     // Embedded Loans & Promos tab inside Weekly Payroll
     fireEvent.click(screen.getByRole("button", { name: /Loans & Promos/i }));

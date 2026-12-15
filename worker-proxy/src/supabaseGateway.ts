@@ -4,6 +4,12 @@ import type {
   DispatchEfficiencyMonth,
   DispatchPayrollPeriod,
   DriverPayslipDetail,
+  DriverProfileResponse,
+  DriverPromoRecord,
+  FleetOverviewResponse,
+  LoanRecord,
+  LoansAndPromosResponse,
+  OverviewPeriod,
   PayslipDailyItem,
   PayslipDeductionItem,
   PortalInvitationRecord,
@@ -11,8 +17,10 @@ import type {
   PortalUserRecord,
   SharedDriverPayslipView,
   SystemHealthResponse,
+  TopDriverRow,
   WeeklyPayrollMeta,
-  WeeklyPayrollResponse
+  WeeklyPayrollResponse,
+  WeeklySettingsRow
 } from "../../shared/types/api";
 import type { WorkerEnv } from "./index";
 
@@ -20,6 +28,298 @@ const ALLOWED_ROLES = new Set<PortalRole>(["owner", "admin", "ops", "dispatcher"
 
 function roundToTwo(n: number): number {
   return Math.round((Number(n) || 0) * 100) / 100;
+}
+
+function roundToFour(n: number): number {
+  return Math.round((Number(n) || 0) * 10000) / 10000;
+}
+
+function addDaysIso(iso: string, deltaDays: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || "").trim());
+  if (!m) return iso;
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaDays));
+  const yy = dt.getUTCFullYear();
+  const mm = dt.getUTCMonth() + 1;
+  const dd = dt.getUTCDate();
+  return `${yy}-${mm < 10 ? "0" : ""}${mm}-${dd < 10 ? "0" : ""}${dd}`;
+}
+
+function mondayOfWeekIso(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || "").trim());
+  if (!m) return iso;
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  const day = dt.getUTCDay(); // 0=Sun..6=Sat
+  const offsetToMon = day === 0 ? -6 : 1 - day;
+  return addDaysIso(iso, offsetToMon);
+}
+
+function pctDelta(cur: number, prev: number): number | null {
+  if (!prev || Math.abs(prev) < 0.01) return null;
+  return roundToTwo(((cur - prev) / Math.abs(prev)) * 100);
+}
+
+function computeOverviewForPeriod(
+  snapshot: FleetOverviewResponse,
+  monthlyDocs: DailyBalanceMonthResponse[],
+  period: OverviewPeriod
+): FleetOverviewResponse {
+  const sortedMonths = [...monthlyDocs].sort((a, b) => a.month.monthKey.localeCompare(b.month.monthKey));
+  const latestMonth = sortedMonths[sortedMonths.length - 1] || null;
+  const prevMonth = sortedMonths.length >= 2 ? sortedMonths[sortedMonths.length - 2] : null;
+  const prevPrevMonth = sortedMonths.length >= 3 ? sortedMonths[sortedMonths.length - 3] : null;
+
+  let periodLabel = "All Time";
+  let targetRows = sortedMonths.flatMap((m) => m.rows);
+  let compareRows: typeof targetRows = [];
+
+  if (period === "this_month" && latestMonth) {
+    periodLabel = latestMonth.month.label;
+    targetRows = latestMonth.rows;
+    compareRows = prevMonth ? prevMonth.rows : [];
+  } else if (period === "last_month" && prevMonth) {
+    periodLabel = prevMonth.month.label;
+    targetRows = prevMonth.rows;
+    compareRows = prevPrevMonth ? prevPrevMonth.rows : [];
+  } else if (period === "last_30_days") {
+    const allDates = Array.from(new Set(targetRows.map((r) => r.isoDate))).sort();
+    const recent30 = new Set(allDates.slice(-30));
+    const prior30 = new Set(allDates.slice(-60, -30));
+    periodLabel = "Last 30 Operating Days";
+    compareRows = targetRows.filter((r) => prior30.has(r.isoDate));
+    targetRows = targetRows.filter((r) => recent30.has(r.isoDate));
+  } else if (period === "this_year") {
+    const targetYear = latestMonth ? latestMonth.month.year : new Date().getUTCFullYear();
+    periodLabel = `${targetYear} Year to Date`;
+    targetRows = sortedMonths.filter((m) => m.month.year === targetYear).flatMap((m) => m.rows);
+    compareRows = sortedMonths.filter((m) => m.month.year === targetYear - 1).flatMap((m) => m.rows);
+  }
+
+  const sumRows = (rows: typeof targetRows) => {
+    let gross = 0;
+    let cash = 0;
+    let bal = 0;
+    let trips = 0;
+    let hours = 0;
+    for (const r of rows) {
+      gross += r.grossFare;
+      cash += r.cash;
+      bal += r.balance;
+      trips += r.trips;
+      hours += r.hours;
+    }
+    return {
+      gross: roundToTwo(gross),
+      cash: roundToTwo(cash),
+      bal: roundToTwo(bal),
+      comm: roundToTwo(gross - cash - bal),
+      trips,
+      hours: roundToTwo(hours)
+    };
+  };
+
+  const cur = sumRows(targetRows);
+  const prev = sumRows(compareRows);
+
+  const byDriver = new Map<string, TopDriverRow>();
+  for (const r of targetRows) {
+    const key = r.driver.trim();
+    const prevDrv = byDriver.get(key) || {
+      driverName: key,
+      grossFare: 0,
+      cash: 0,
+      balance: 0,
+      trips: 0,
+      hours: 0,
+      avgPerHour: 0,
+      daysWorked: 0
+    };
+    prevDrv.grossFare = roundToTwo(prevDrv.grossFare + r.grossFare);
+    prevDrv.cash = roundToTwo(prevDrv.cash + r.cash);
+    prevDrv.balance = roundToTwo(prevDrv.balance + r.balance);
+    prevDrv.trips += r.trips;
+    prevDrv.hours = roundToTwo(prevDrv.hours + r.hours);
+    prevDrv.daysWorked += 1;
+    prevDrv.avgPerHour = prevDrv.hours > 0 ? roundToTwo(prevDrv.grossFare / prevDrv.hours) : 0;
+    byDriver.set(key, prevDrv);
+  }
+  const topDrivers = Array.from(byDriver.values())
+    .sort((a, b) => b.grossFare - a.grossFare)
+    .slice(0, 12);
+
+  if (period === "all_time" || sortedMonths.length === 0) {
+    return {
+      ...snapshot,
+      period,
+      periodLabel: "All Time",
+      topDrivers
+    };
+  }
+
+  return {
+    ...snapshot,
+    period,
+    periodLabel,
+    kpis: {
+      ...snapshot.kpis,
+      totalCredit: cur.gross,
+      cashCollected: cur.cash,
+      driversTotalBalance: cur.bal,
+      fleetCommission: cur.comm,
+      totalTrips: cur.trips,
+      totalHours: cur.hours,
+      creditDeltaPct: compareRows.length ? pctDelta(cur.gross, prev.gross) : null,
+      commissionDeltaPct: compareRows.length ? pctDelta(cur.comm, prev.comm) : null,
+      tripsDeltaPct: compareRows.length ? pctDelta(cur.trips, prev.trips) : null
+    },
+    topDrivers
+  };
+}
+
+export function buildLiveEstimateWeeks(
+  latestFinalEndIso: string | null,
+  monthlyDocs: DailyBalanceMonthResponse[],
+  ledgers: LoansAndPromosResponse | null,
+  baseAvailableWeeks: WeeklyPayrollMeta[] = []
+): WeeklyPayrollResponse[] {
+  const cutoff = latestFinalEndIso || "0000-00-00";
+  const allRows = monthlyDocs.flatMap((m) => m.rows).filter((r) => r.isoDate > cutoff);
+  if (!allRows.length) return [];
+
+  const buckets = new Map<string, { startIso: string; endIso: string; rows: typeof allRows }>();
+  for (const r of allRows) {
+    const startIso = mondayOfWeekIso(r.isoDate);
+    const endIso = addDaysIso(startIso, 6);
+    const key = `live_${endIso}`;
+    const bucket = buckets.get(key) || { startIso, endIso, rows: [] };
+    bucket.rows.push(r);
+    buckets.set(key, bucket);
+  }
+
+  const promoByDriver = new Map<string, DriverPromoRecord>();
+  const loansByDriver = new Map<string, LoanRecord[]>();
+  if (ledgers) {
+    for (const p of ledgers.promos || []) {
+      promoByDriver.set(p.driverName.trim().toLowerCase(), p);
+    }
+    for (const l of ledgers.loans || []) {
+      if (l.status !== "active" || l.remainingBalance <= 0) continue;
+      const k = l.driverName.trim().toLowerCase();
+      const arr = loansByDriver.get(k) || [];
+      arr.push(l);
+      loansByDriver.set(k, arr);
+    }
+  }
+
+  const orderedBuckets = Array.from(buckets.entries()).sort((a, b) => b[1].endIso.localeCompare(a[1].endIso));
+  const liveMetas: WeeklyPayrollMeta[] = orderedBuckets.map(([weekKey, b]) => ({
+    weekKey,
+    label: `${b.startIso} to ${b.endIso}`,
+    fileName: "Live In-Progress Estimate (Daily Balance)",
+    payPeriodStart: b.startIso,
+    payPeriodEnd: b.endIso,
+    saturdayStamp: addDaysIso(b.endIso, 6),
+    modifiedTime: new Date().toISOString(),
+    isLiveEstimate: true
+  }));
+
+  const availableWeeks: WeeklyPayrollMeta[] = [...liveMetas, ...baseAvailableWeeks];
+
+  return orderedBuckets.map(([, b], idx) => {
+    const week = liveMetas[idx];
+    const byDrv = new Map<string, { driverName: string; gross: number; tolls: number; cash: number; cd: number }>();
+    for (const r of b.rows) {
+      const norm = r.driver.trim().toLowerCase();
+      const cur = byDrv.get(norm) || { driverName: r.driver.trim(), gross: 0, tolls: 0, cash: 0, cd: 0 };
+      cur.gross = roundToTwo(cur.gross + r.grossFare);
+      cur.tolls = roundToTwo(cur.tolls + r.tolls);
+      cur.cash = roundToTwo(cur.cash + r.cash);
+      cur.cd = roundToTwo(cur.cd + r.creditDebit);
+      byDrv.set(norm, cur);
+    }
+
+    const settingsRows: WeeklySettingsRow[] = Array.from(byDrv.entries())
+      .sort((a, b2) => a[1].driverName.localeCompare(b2[1].driverName))
+      .map(([norm, d]) => {
+        const priceNoToll = roundToTwo(d.gross - d.tolls);
+        const promo = promoByDriver.get(norm);
+        let sysRate = 0.9;
+        let promoLabel = "Standard (90%)";
+        if (promo?.isTiered) {
+          sysRate = priceNoToll > 1000 ? roundToFour((1000 * 0.8 + (priceNoToll - 1000) * 0.9) / priceNoToll) : 0.8;
+          promoLabel = "Tiered 80/90%";
+        } else if (promo) {
+          sysRate = promo.activeRate || 0.9;
+          promoLabel =
+            promo.promoStatus === "ACTIVE_PROMO_95"
+              ? `Active (${promo.paymentsUsed}/4)`
+              : "Standard (90%)";
+        }
+
+        const driverPay = roundToTwo(priceNoToll * sysRate);
+        const driverTotal = roundToTwo(driverPay + d.tolls);
+        const companyFee = roundToTwo(d.gross - driverTotal);
+
+        const activeLoans = loansByDriver.get(norm) || [];
+        let instSum = 0;
+        let remSum = 0;
+        for (const loan of activeLoans) {
+          if (loan.eligibleNextSaturday || (loan.loanDate && loan.loanDate < b.startIso)) {
+            instSum += loan.weeklyInstallment;
+            remSum += loan.remainingBalance;
+          }
+        }
+        const availFunds = Math.max(0, roundToTwo(driverTotal - d.cash + d.cd));
+        const loanDeduction = instSum > 0 ? roundToTwo(Math.min(instSum, remSum, availFunds)) : 0;
+        const driverBalance = roundToTwo(availFunds - loanDeduction);
+
+        return {
+          driverName: d.driverName,
+          grossFare: d.gross,
+          tolls: d.tolls,
+          priceNoToll,
+          systemRate: sysRate,
+          driverPay,
+          driverTotal,
+          cashCollected: d.cash,
+          creditsDebits: d.cd,
+          refundsAdditions: 0,
+          loanDeduction,
+          driverBalance,
+          companyFee,
+          promoPaymentsTaken: promoLabel,
+          manualOverridePct: null,
+          effectiveRate: sysRate
+        };
+      });
+
+    const totGross = roundToTwo(settingsRows.reduce((s, r) => s + r.grossFare, 0));
+    const totTolls = roundToTwo(settingsRows.reduce((s, r) => s + r.tolls, 0));
+    const totPrice = roundToTwo(settingsRows.reduce((s, r) => s + r.priceNoToll, 0));
+    const totPay = roundToTwo(settingsRows.reduce((s, r) => s + r.driverPay, 0));
+
+    return {
+      week,
+      availableWeeks,
+      settingsRows,
+      settingsTotals: {
+        grossFare: totGross,
+        tolls: totTolls,
+        priceNoToll: totPrice,
+        weightedRate: totPrice > 0 ? roundToFour(totPay / totPrice) : 0,
+        driverPay: totPay,
+        driverTotal: roundToTwo(settingsRows.reduce((s, r) => s + r.driverTotal, 0)),
+        cashCollected: roundToTwo(settingsRows.reduce((s, r) => s + r.cashCollected, 0)),
+        creditsDebits: roundToTwo(settingsRows.reduce((s, r) => s + r.creditsDebits, 0)),
+        refundsAdditions: 0,
+        loanDeduction: roundToTwo(settingsRows.reduce((s, r) => s + r.loanDeduction, 0)),
+        driverBalance: roundToTwo(settingsRows.reduce((s, r) => s + r.driverBalance, 0)),
+        companyFee: roundToTwo(settingsRows.reduce((s, r) => s + r.companyFee, 0)),
+        overrideCount: 0
+      },
+      advances: [],
+      advancesTotals: { amount: 0, fee: 0, totalDeduction: 0 }
+    };
+  });
 }
 
 function gatewayEnvelope(
@@ -688,6 +988,7 @@ export async function handleSupabaseAction(
     }
     const authJson = (await authRes.json()) as {
       access_token?: string;
+      refresh_token?: string;
       expires_in?: number;
       user?: Record<string, unknown>;
     };
@@ -715,11 +1016,104 @@ export async function handleSupabaseAction(
         true,
         {
           token: authJson.access_token,
+          refreshToken: authJson.refresh_token || null,
           expiresAt: getJwtExpiryIso(authJson.access_token, authJson.expires_in),
           user: loggedUser
         },
         undefined,
         syncedAt
+      ),
+      corsHeaders
+    );
+  }
+
+  if (action === "refreshSession") {
+    const refreshToken = String(payload.refreshToken || "").trim();
+    if (!refreshToken) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "SESSION_EXPIRED", message: "Missing refresh token." }),
+        corsHeaders
+      );
+    }
+    const refRes = await fetchImpl(`${base}/auth/v1/token?grant_type=refresh_token`, {
+      method: "POST",
+      headers: supabaseHeaders(env),
+      body: JSON.stringify({ refresh_token: refreshToken })
+    });
+    if (!refRes.ok) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "SESSION_EXPIRED", message: "Your session has expired. Please sign in again." }),
+        corsHeaders
+      );
+    }
+    const authJson = (await refRes.json()) as {
+      access_token?: string;
+      refresh_token?: string;
+      expires_in?: number;
+      user?: Record<string, unknown>;
+    };
+    const user = authJson.user ? extractAuthUser(authJson.user) : null;
+    if (!user || !authJson.access_token) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "SESSION_EXPIRED", message: "Session renewal denied." }),
+        corsHeaders
+      );
+    }
+    const syncedAt = await fetchSyncStatus(fetchImpl, env, authJson.access_token);
+    return jsonReply(
+      200,
+      gatewayEnvelope(
+        true,
+        {
+          token: authJson.access_token,
+          refreshToken: authJson.refresh_token || refreshToken,
+          expiresAt: getJwtExpiryIso(authJson.access_token, authJson.expires_in),
+          user
+        },
+        undefined,
+        syncedAt
+      ),
+      corsHeaders
+    );
+  }
+
+  if (action === "requestPasswordReset") {
+    const email = String(payload.email || "").trim().toLowerCase();
+    const redirectTo = String(payload.redirectTo || "").trim();
+    if (!email) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "BAD_REQUEST", message: "Enter your work email address." }),
+        corsHeaders
+      );
+    }
+    const recoverUrl = redirectTo
+      ? `${base}/auth/v1/recover?redirect_to=${encodeURIComponent(redirectTo)}`
+      : `${base}/auth/v1/recover`;
+    await fetchImpl(recoverUrl, {
+      method: "POST",
+      headers: supabaseHeaders(env),
+      body: JSON.stringify({ email })
+    });
+    await appendAuditBestEffort(fetchImpl, env, {
+      email,
+      role: "unknown",
+      auditAction: "requestPasswordReset",
+      status: "success",
+      meta: "Requested password recovery link"
+    });
+    return jsonReply(
+      200,
+      gatewayEnvelope(
+        true,
+        {
+          sent: true,
+          message: "If an account exists for that email, a password reset link has been sent."
+        },
+        undefined
       ),
       corsHeaders
     );
@@ -758,6 +1152,7 @@ export async function handleSupabaseAction(
 
     const authJson = (await authRes.json()) as {
       access_token?: string;
+      refresh_token?: string;
       expires_in?: number;
       user?: Record<string, unknown>;
     };
@@ -785,6 +1180,7 @@ export async function handleSupabaseAction(
         true,
         {
           token: authJson.access_token,
+          refreshToken: authJson.refresh_token || null,
           expiresAt: getJwtExpiryIso(authJson.access_token, authJson.expires_in),
           user
         },
@@ -864,8 +1260,8 @@ export async function handleSupabaseAction(
       body: JSON.stringify({ email: user.email, password: newPassword })
     });
     const reAuthJson = reAuthRes.ok
-      ? ((await reAuthRes.json()) as { access_token?: string; expires_in?: number })
-      : { access_token: bearerToken, expires_in: 3600 };
+      ? ((await reAuthRes.json()) as { access_token?: string; refresh_token?: string; expires_in?: number })
+      : { access_token: bearerToken, refresh_token: undefined, expires_in: 3600 };
 
     await appendAuditBestEffort(fetchImpl, env, {
       email: user.email,
@@ -882,6 +1278,7 @@ export async function handleSupabaseAction(
         true,
         {
           token: nextToken,
+          refreshToken: reAuthJson.refresh_token || null,
           expiresAt: getJwtExpiryIso(nextToken, reAuthJson.expires_in),
           user
         },
@@ -1139,11 +1536,15 @@ export async function handleSupabaseAction(
       );
     }
 
-    const [slipsRes, syncedAt] = await Promise.all([
+    const [slipsRes, ledgerSliceRes, syncedAt] = await Promise.all([
       fetchImpl(
         `${base}/rest/v1/portal_driver_payslips?driver_name=ilike.${encodeURIComponent(targetDriver)}&select=week_key,payload&order=pay_period_end.desc.nullslast`,
         { method: "GET", headers: supabaseHeaders(env, bearerToken) }
       ),
+      callPortalSyncEdge(fetchImpl, env, {
+        action: "get_driver_ledger_slice",
+        driverName: targetDriver
+      }),
       fetchSyncStatus(fetchImpl, env, bearerToken)
     ]);
     if (!slipsRes.ok) {
@@ -1157,6 +1558,9 @@ export async function handleSupabaseAction(
     const weeks: WeeklyPayrollMeta[] = rows.map((r) => r.payload.week);
     const reqWeek = String(payload.weekKey || "").trim();
     const chosen = reqWeek ? rows.find((r) => r.week_key === reqWeek) || rows[0] : rows[0];
+    const allDriverLoans = (ledgerSliceRes.ok ? (ledgerSliceRes.data?.loans as LoanRecord[] | undefined) : undefined) || [];
+    const activeLoans = allDriverLoans.filter((l) => l.status === "active");
+    const promo = ledgerSliceRes.ok ? ((ledgerSliceRes.data?.promo as DriverPromoRecord | null | undefined) ?? null) : null;
     return jsonReply(
       200,
       gatewayEnvelope(
@@ -1164,7 +1568,9 @@ export async function handleSupabaseAction(
         {
           driverName: targetDriver,
           weeks,
-          selectedPayslip: chosen ? chosen.payload : null
+          selectedPayslip: chosen ? chosen.payload : null,
+          activeLoans,
+          promo
         },
         undefined,
         syncedAt
@@ -1421,9 +1827,226 @@ export async function handleSupabaseAction(
     );
   }
 
+  if (action === "overview") {
+    const rawPeriod = String(payload.period || "this_month").trim() as OverviewPeriod;
+    const period: OverviewPeriod = ["this_month", "last_month", "last_30_days", "this_year", "all_time"].includes(rawPeriod)
+      ? rawPeriod
+      : "this_month";
+
+    const [snapRes, monthsRes, syncedAt] = await Promise.all([
+      fetchImpl(
+        `${base}/rest/v1/portal_snapshots?snapshot_key=eq.overview&select=payload,synced_at&limit=1`,
+        { method: "GET", headers: supabaseHeaders(env, bearerToken) }
+      ),
+      fetchImpl(
+        `${base}/rest/v1/portal_daily_months?select=payload&order=year.desc,month.desc&limit=24`,
+        { method: "GET", headers: supabaseHeaders(env, bearerToken) }
+      ),
+      fetchSyncStatus(fetchImpl, env, bearerToken)
+    ]);
+    if (!snapRes.ok) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "QUERY_FAILED", message: "Unable to read overview snapshot." }),
+        corsHeaders
+      );
+    }
+    const snapRows = (await snapRes.json()) as Array<{ payload: FleetOverviewResponse; synced_at?: string }>;
+    if (!snapRows.length) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "NOT_FOUND", message: "Overview snapshot not synced yet. Click Refresh to run sync." }),
+        corsHeaders
+      );
+    }
+    const monthlyDocs = monthsRes.ok
+      ? ((await monthsRes.json()) as Array<{ payload: DailyBalanceMonthResponse }>).map((r) => r.payload)
+      : [];
+    const data = computeOverviewForPeriod(snapRows[0].payload, monthlyDocs, period);
+    return jsonReply(200, gatewayEnvelope(true, data, undefined, syncedAt || snapRows[0].synced_at || null), corsHeaders);
+  }
+
+  if (action === "searchIndex") {
+    const canSeeWeeks = ["owner", "admin", "ops"].includes(user.role);
+    const [monthsRes, weeksRes, ledgersRes] = await Promise.all([
+      fetchImpl(
+        `${base}/rest/v1/portal_daily_months?select=month_key,label,payload&order=year.desc,month.desc&limit=18`,
+        { method: "GET", headers: supabaseHeaders(env, bearerToken) }
+      ),
+      canSeeWeeks
+        ? fetchImpl(
+            `${base}/rest/v1/portal_weekly_payrolls?select=week_key,label,pay_period_start,pay_period_end,modified_time&order=pay_period_end.desc.nullslast,modified_time.desc&limit=60`,
+            { method: "GET", headers: supabaseHeaders(env, bearerToken) }
+          )
+        : Promise.resolve(null),
+      canSeeWeeks
+        ? fetchImpl(
+            `${base}/rest/v1/portal_snapshots?snapshot_key=eq.ledgers&select=payload&limit=1`,
+            { method: "GET", headers: supabaseHeaders(env, bearerToken) }
+          )
+        : Promise.resolve(null)
+    ]);
+
+    const monthRows = monthsRes.ok
+      ? ((await monthsRes.json()) as Array<{ month_key: string; label: string; payload: DailyBalanceMonthResponse }>)
+      : [];
+    const driverSet = new Set<string>();
+    const monthlyDocs: DailyBalanceMonthResponse[] = [];
+    for (const mr of monthRows) {
+      monthlyDocs.push(mr.payload);
+      for (const d of mr.payload.drivers || []) driverSet.add(d);
+    }
+
+    let weeks: WeeklyPayrollMeta[] = [];
+    if (weeksRes && weeksRes.ok) {
+      const wkRows = (await weeksRes.json()) as Array<{
+        week_key: string;
+        label: string;
+        pay_period_start: string | null;
+        pay_period_end: string | null;
+        modified_time: string;
+      }>;
+      const finalMetas: WeeklyPayrollMeta[] = wkRows.map((w) => ({
+        weekKey: w.week_key,
+        label: w.label,
+        fileName: w.label,
+        payPeriodStart: w.pay_period_start,
+        payPeriodEnd: w.pay_period_end,
+        saturdayStamp: null,
+        modifiedTime: w.modified_time
+      }));
+      const latestEnd = wkRows.find((w) => w.pay_period_end)?.pay_period_end || null;
+      const ledgerRows = ledgersRes && ledgersRes.ok ? ((await ledgersRes.json()) as Array<{ payload: LoansAndPromosResponse }>) : [];
+      const liveWeeks = buildLiveEstimateWeeks(latestEnd, monthlyDocs.slice(0, 2), ledgerRows[0]?.payload || null, finalMetas);
+      weeks = liveWeeks.length ? liveWeeks[0].availableWeeks : finalMetas;
+    }
+
+    return jsonReply(
+      200,
+      gatewayEnvelope(
+        true,
+        {
+          drivers: Array.from(driverSet).sort((a, b) => a.localeCompare(b)),
+          months: monthRows.map((m) => ({ monthKey: m.month_key, label: m.label })),
+          weeks
+        },
+        undefined
+      ),
+      corsHeaders
+    );
+  }
+
+  if (action === "driverProfile") {
+    const driverName = String(payload.driverName || "").trim();
+    if (!driverName) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "BAD_REQUEST", message: "driverName is required." }),
+        corsHeaders
+      );
+    }
+    const targetNorm = driverName.toLowerCase();
+    const canSeeFinance = ["owner", "admin", "ops"].includes(user.role);
+
+    const [monthsRes, ledgersRes, slipsRes] = await Promise.all([
+      fetchImpl(
+        `${base}/rest/v1/portal_daily_months?select=month_key,label,year,month,payload&order=year.desc,month.desc&limit=12`,
+        { method: "GET", headers: supabaseHeaders(env, bearerToken) }
+      ),
+      canSeeFinance
+        ? fetchImpl(
+            `${base}/rest/v1/portal_snapshots?snapshot_key=eq.ledgers&select=payload&limit=1`,
+            { method: "GET", headers: supabaseHeaders(env, bearerToken) }
+          )
+        : Promise.resolve(null),
+      canSeeFinance
+        ? fetchImpl(
+            `${base}/rest/v1/portal_driver_payslips?driver_name=ilike.${encodeURIComponent(driverName)}&select=payload&order=pay_period_end.desc.nullslast&limit=10`,
+            { method: "GET", headers: supabaseHeaders(env, bearerToken) }
+          )
+        : Promise.resolve(null)
+    ]);
+
+    const monthRows = monthsRes.ok
+      ? ((await monthsRes.json()) as Array<{ month_key: string; label: string; payload: DailyBalanceMonthResponse }>)
+      : [];
+
+    const monthlyHistory: DriverProfileResponse["monthlyHistory"] = [];
+    let totGross = 0;
+    let totHours = 0;
+    let totTrips = 0;
+    let totBalance = 0;
+
+    for (const mr of monthRows) {
+      const mRows = (mr.payload.rows || []).filter((r) => r.driver.trim().toLowerCase() === targetNorm);
+      if (!mRows.length) continue;
+      let g = 0;
+      let h = 0;
+      let tr = 0;
+      let c = 0;
+      let b = 0;
+      const days = new Set<string>();
+      for (const r of mRows) {
+        g += r.grossFare;
+        h += r.hours;
+        tr += r.trips;
+        c += r.cash;
+        b += r.balance;
+        days.add(r.isoDate);
+      }
+      totGross += g;
+      totHours += h;
+      totTrips += tr;
+      totBalance += b;
+      monthlyHistory.push({
+        monthKey: mr.month_key,
+        label: mr.label,
+        daysWorked: days.size,
+        grossFare: roundToTwo(g),
+        hours: roundToTwo(h),
+        trips: tr,
+        cash: roundToTwo(c),
+        balance: roundToTwo(b),
+        avgPerHour: h > 0 ? roundToTwo(g / h) : 0,
+        cph: h > 0 ? roundToTwo(tr / h) : 0
+      });
+    }
+
+    const ledgerRows = ledgersRes && ledgersRes.ok ? ((await ledgersRes.json()) as Array<{ payload: LoansAndPromosResponse }>) : [];
+    const ledgers = ledgerRows[0]?.payload || null;
+    const promo = ledgers?.promos?.find((p) => p.driverName.trim().toLowerCase() === targetNorm) || null;
+    const loans = canSeeFinance
+      ? (ledgers?.loans || []).filter((l) => l.driverName.trim().toLowerCase() === targetNorm)
+      : [];
+
+    const slipRows = slipsRes && slipsRes.ok ? ((await slipsRes.json()) as Array<{ payload: DriverPayslipDetail }>) : [];
+    const recentPayslips = slipRows.map((s) => ({
+      week: s.payload.week,
+      driverBalance: s.payload.summary.driverBalance,
+      grossFare: s.payload.summary.grossFare,
+      trips: s.payload.summary.trips
+    }));
+
+    const profile: DriverProfileResponse = {
+      driverName,
+      promo,
+      loans,
+      monthlyHistory: [...monthlyHistory].reverse(),
+      totals: {
+        grossFare: roundToTwo(totGross),
+        hours: roundToTwo(totHours),
+        trips: totTrips,
+        balance: roundToTwo(totBalance),
+        avgPerHour: totHours > 0 ? roundToTwo(totGross / totHours) : 0,
+        cph: totHours > 0 ? roundToTwo(totTrips / totHours) : 0
+      },
+      recentPayslips
+    };
+    return jsonReply(200, gatewayEnvelope(true, profile, undefined), corsHeaders);
+  }
+
   // V1 Snapshot & Ledger Routes
   const snapshotActionKey: Record<string, { key: string; allowed: PortalRole[] }> = {
-    overview: { key: "overview", allowed: ["owner", "admin", "ops", "dispatcher"] },
     dailyMonths: { key: "daily_months_meta", allowed: ["owner", "admin", "ops", "dispatcher"] },
     payrollWeeks: { key: "payroll_weeks_meta", allowed: ["owner", "admin", "ops"] },
     ledgers: { key: "ledgers", allowed: ["owner", "admin", "ops"] },
@@ -1537,16 +2160,32 @@ export async function handleSupabaseAction(
       );
     }
     const weekKey = String(payload.weekKey || "").trim();
-    const query = weekKey
-      ? `week_key=eq.${encodeURIComponent(weekKey)}&select=payload,synced_at&limit=1`
-      : `select=payload,synced_at&order=pay_period_end.desc.nullslast,modified_time.desc&limit=1`;
-    const [res, syncedAt] = await Promise.all([
+    const isLiveReq = weekKey.startsWith("live_");
+    const query =
+      weekKey && !isLiveReq
+        ? `week_key=eq.${encodeURIComponent(weekKey)}&select=payload,synced_at&limit=1`
+        : `select=payload,synced_at&order=pay_period_end.desc.nullslast,modified_time.desc&limit=1`;
+
+    const [res, latestFinalRes, monthsRes, ledgersRes, syncedAt] = await Promise.all([
       fetchImpl(`${base}/rest/v1/portal_weekly_payrolls?${query}`, {
+        method: "GET",
+        headers: supabaseHeaders(env, bearerToken)
+      }),
+      fetchImpl(
+        `${base}/rest/v1/portal_weekly_payrolls?select=pay_period_end&pay_period_end=not.is.null&order=pay_period_end.desc&limit=1`,
+        { method: "GET", headers: supabaseHeaders(env, bearerToken) }
+      ),
+      fetchImpl(`${base}/rest/v1/portal_daily_months?select=payload&order=year.desc,month.desc&limit=2`, {
+        method: "GET",
+        headers: supabaseHeaders(env, bearerToken)
+      }),
+      fetchImpl(`${base}/rest/v1/portal_snapshots?snapshot_key=eq.ledgers&select=payload&limit=1`, {
         method: "GET",
         headers: supabaseHeaders(env, bearerToken)
       }),
       fetchSyncStatus(fetchImpl, env, bearerToken)
     ]);
+
     if (!res.ok) {
       return jsonReply(
         200,
@@ -1562,7 +2201,40 @@ export async function handleSupabaseAction(
         corsHeaders
       );
     }
-    return jsonReply(200, gatewayEnvelope(true, rows[0].payload, undefined, syncedAt || rows[0].synced_at || null), corsHeaders);
+    const basePayload = rows[0].payload;
+    const latestEndRows = latestFinalRes.ok
+      ? ((await latestFinalRes.json()) as Array<{ pay_period_end: string | null }>)
+      : [];
+    const latestFinalEnd = latestEndRows[0]?.pay_period_end || null;
+    const monthlyDocs = monthsRes.ok
+      ? ((await monthsRes.json()) as Array<{ payload: DailyBalanceMonthResponse }>).map((r) => r.payload)
+      : [];
+    const ledgerRows = ledgersRes.ok
+      ? ((await ledgersRes.json()) as Array<{ payload: LoansAndPromosResponse }>)
+      : [];
+    const liveWeeks = buildLiveEstimateWeeks(
+      latestFinalEnd,
+      monthlyDocs,
+      ledgerRows[0]?.payload || null,
+      basePayload.availableWeeks || []
+    );
+
+    if (isLiveReq) {
+      const matchedLive = liveWeeks.find((lw) => lw.week.weekKey === weekKey) || liveWeeks[0];
+      if (!matchedLive) {
+        return jsonReply(
+          200,
+          gatewayEnvelope(false, undefined, { code: "NOT_FOUND", message: "Live estimate week not available." }),
+          corsHeaders
+        );
+      }
+      return jsonReply(200, gatewayEnvelope(true, matchedLive, undefined, syncedAt || rows[0].synced_at || null), corsHeaders);
+    }
+
+    const enriched: WeeklyPayrollResponse = liveWeeks.length
+      ? { ...basePayload, availableWeeks: liveWeeks[0].availableWeeks }
+      : basePayload;
+    return jsonReply(200, gatewayEnvelope(true, enriched, undefined, syncedAt || rows[0].synced_at || null), corsHeaders);
   }
 
   if (action === "driverPayslip") {
@@ -1581,6 +2253,44 @@ export async function handleSupabaseAction(
         gatewayEnvelope(false, undefined, { code: "BAD_REQUEST", message: "Driver name is required." }),
         corsHeaders
       );
+    }
+
+    if (weekKey.startsWith("live_")) {
+      const [latestFinalRes, monthsRes, ledgersRes, syncedAt] = await Promise.all([
+        fetchImpl(
+          `${base}/rest/v1/portal_weekly_payrolls?select=pay_period_end&pay_period_end=not.is.null&order=pay_period_end.desc&limit=1`,
+          { method: "GET", headers: supabaseHeaders(env, bearerToken) }
+        ),
+        fetchImpl(`${base}/rest/v1/portal_daily_months?select=payload&order=year.desc,month.desc&limit=2`, {
+          method: "GET",
+          headers: supabaseHeaders(env, bearerToken)
+        }),
+        fetchImpl(`${base}/rest/v1/portal_snapshots?snapshot_key=eq.ledgers&select=payload&limit=1`, {
+          method: "GET",
+          headers: supabaseHeaders(env, bearerToken)
+        }),
+        fetchSyncStatus(fetchImpl, env, bearerToken)
+      ]);
+      const latestEndRows = latestFinalRes.ok
+        ? ((await latestFinalRes.json()) as Array<{ pay_period_end: string | null }>)
+        : [];
+      const monthlyDocs = monthsRes.ok
+        ? ((await monthsRes.json()) as Array<{ payload: DailyBalanceMonthResponse }>).map((r) => r.payload)
+        : [];
+      const ledgerRows = ledgersRes.ok
+        ? ((await ledgersRes.json()) as Array<{ payload: LoansAndPromosResponse }>)
+        : [];
+      const liveWeeks = buildLiveEstimateWeeks(latestEndRows[0]?.pay_period_end || null, monthlyDocs, ledgerRows[0]?.payload || null);
+      const liveWeek = liveWeeks.find((w) => w.week.weekKey === weekKey) || liveWeeks[0];
+      const slip = liveWeek ? buildPayslipFromStored(liveWeek, monthlyDocs, driverName) : null;
+      if (!slip) {
+        return jsonReply(
+          200,
+          gatewayEnvelope(false, undefined, { code: "NOT_FOUND", message: "Driver not found in live estimate week." }),
+          corsHeaders
+        );
+      }
+      return jsonReply(200, gatewayEnvelope(true, slip, undefined, syncedAt), corsHeaders);
     }
 
     const weekQuery = weekKey

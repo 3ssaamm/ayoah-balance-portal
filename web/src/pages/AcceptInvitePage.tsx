@@ -9,10 +9,12 @@ import { StatusBadge } from "../components/ui/StatusBadge";
 
 interface AcceptInvitePageProps {
   supabaseAccessToken: string | null;
+  mode?: "invite" | "recovery";
   onConsumed: () => void;
 }
 
-export function AcceptInvitePage({ supabaseAccessToken, onConsumed }: AcceptInvitePageProps) {
+export function AcceptInvitePage({ supabaseAccessToken, mode = "invite", onConsumed }: AcceptInvitePageProps) {
+  const isRecovery = mode === "recovery";
   const location = useLocation();
   const navigate = useNavigate();
   const { completeSession } = useAuth();
@@ -142,14 +144,23 @@ export function AcceptInvitePage({ supabaseAccessToken, onConsumed }: AcceptInvi
               <>
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <StatusBadge tone="gold">TEAM INVITATION</StatusBadge>
+                    <StatusBadge tone="gold">{isRecovery ? "PASSWORD RESET" : "TEAM INVITATION"}</StatusBadge>
                     <StatusBadge tone="slate">{inviteInfo.role}</StatusBadge>
                   </div>
                   <h1 className="text-2xl font-bold tracking-tight text-[var(--ink-primary)] pt-1">
-                    Welcome, <span className="text-[#856814] dark:text-[#D4AF37]">{inviteInfo.displayName}</span>
+                    {isRecovery ? (
+                      <>
+                        Reset Password, <span className="text-[#856814] dark:text-[#D4AF37]">{inviteInfo.displayName}</span>
+                      </>
+                    ) : (
+                      <>
+                        Welcome, <span className="text-[#856814] dark:text-[#D4AF37]">{inviteInfo.displayName}</span>
+                      </>
+                    )}
                   </h1>
                   <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
-                    Create your personal password for <strong className="text-[var(--ink-primary)]">{inviteInfo.email}</strong> to activate access to AYOAH Balance Portal.
+                    {isRecovery ? "Set a new password for " : "Create your personal password for "}
+                    <strong className="text-[var(--ink-primary)]">{inviteInfo.email}</strong> to access AYOAH Balance Portal.
                   </p>
                 </div>
 

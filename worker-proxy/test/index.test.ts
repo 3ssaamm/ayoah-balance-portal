@@ -5,6 +5,7 @@ import {
   type WorkerEnv
 } from "../src/index";
 import {
+  buildLiveEstimateWeeks,
   signInviteToken,
   signPayslipShareToken,
   verifyInviteToken,
@@ -432,5 +433,149 @@ describe("Cloudflare Worker Proxy", () => {
 
     expect(await verifyInviteToken(validInviteTok + "tamper", sbEnv, nowSec + 10)).toBeNull();
     expect(await verifyInviteToken(validInviteTok, sbEnv, nowSec + 7200)).toBeNull();
+  });
+
+  it("renews sessions via refreshSession and computes live estimate weeks with available-funds loan cap", async () => {
+    const sbEnv: WorkerEnv = {
+      ...ENV,
+      SUPABASE_URL: "https://proj.supabase.co",
+      SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test"
+    };
+    const nextJwt = "header." + btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })) + ".sig2";
+
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("/auth/v1/token?grant_type=refresh_token")) {
+        return new Response(
+          JSON.stringify({
+            access_token: nextJwt,
+            refresh_token: "rt_new_456",
+            expires_in: 3600,
+            user: {
+              id: "u_ops",
+              email: "ops@ayoahgo.com",
+              app_metadata: { role: "ops", display_name: "Ops User" }
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("portal_sync_status")) {
+        return new Response(JSON.stringify([{ last_synced_at: "2026-12-15T20:00:00Z" }]), { status: 200 });
+      }
+      return new Response("[]", { status: 200 });
+    };
+
+    const refRes = await handleWorkerRequest(
+      new Request("https://proxy.example.com/", {
+        method: "POST",
+        headers: { Origin: "http://localhost:5173", "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "refreshSession", payload: { refreshToken: "rt_old_123" } })
+      }),
+      sbEnv,
+      { fetchFn: mockFetch }
+    );
+    const refJson = (await refRes.json()) as { ok: boolean; data: { token: string; refreshToken: string } };
+    expect(refJson.ok).toBe(true);
+    expect(refJson.data.token).toBe(nextJwt);
+    expect(refJson.data.refreshToken).toBe("rt_new_456");
+
+    // Verify Live In-Progress Estimate week grouping & loan available-funds cap
+    const liveWeeks = buildLiveEstimateWeeks(
+      "2026-12-06",
+      [
+        {
+          month: { monthKey: "2026-12", label: "December 2026", year: 2026, month: 12, fileName: "Dec", modifiedTime: "" },
+          availableMonths: [],
+          drivers: ["Driver Alpha", "Driver Beta"],
+          rows: [
+            {
+              isoDate: "2026-12-08",
+              rawDateLabel: "Tue 08",
+              driver: "Driver Alpha",
+              grossFare: 520,
+              hours: 10,
+              driverAvgPerHour: 52,
+              cph: 1.5,
+              trips: 15,
+              cash: 100,
+              tolls: 20,
+              creditDebit: 0,
+              balance: 395,
+              anomalies: []
+            },
+            {
+              isoDate: "2026-12-08",
+              rawDateLabel: "Tue 08",
+              driver: "Driver Beta",
+              grossFare: 110,
+              hours: 4,
+              driverAvgPerHour: 27.5,
+              cph: 1,
+              trips: 4,
+              cash: 50,
+              tolls: 10,
+              creditDebit: 0,
+              balance: 50,
+              anomalies: []
+            }
+          ],
+          driverSummaries: [],
+          totals: { grossFare: 630, hours: 14, trips: 19, cash: 150, tolls: 30, creditDebit: 0, balance: 445, fleetCommission: 35, anomalyCount: 0 }
+        }
+      ],
+      {
+        refSaturday: "2026-12-13",
+        loans: [
+          {
+            loanId: "L1",
+            driverName: "Driver Alpha",
+            loanDate: "2026-11-01",
+            totalLoan: 1000,
+            weeklyInstallment: 150,
+            paidSoFar: 300,
+            lastPaymentDate: "2026-12-06",
+            lastPaymentAmount: 150,
+            remainingBalance: 700,
+            repaymentPct: 30,
+            status: "active",
+            eligibleNextSaturday: true
+          },
+          {
+            loanId: "L2",
+            driverName: "Driver Beta",
+            loanDate: "2026-11-01",
+            totalLoan: 500,
+            weeklyInstallment: 200,
+            paidSoFar: 100,
+            lastPaymentDate: "2026-12-06",
+            lastPaymentAmount: 100,
+            remainingBalance: 400,
+            repaymentPct: 20,
+            status: "active",
+            eligibleNextSaturday: true
+          }
+        ],
+        loanSummary: { totalIssued: 1500, totalPaid: 400, totalOutstanding: 1100, activeCount: 2, paidOffCount: 0 },
+        promos: [
+          { driverName: "Driver Alpha", startDate: "2026-12-01", payments: ["2026-12-06", null, null, null], paymentsUsed: 1, promoStatus: "ACTIVE_PROMO_95", activeRate: 0.95, isTiered: false, missingStartDate: false }
+        ],
+        promoSummary: { totalDrivers: 2, activePromoCount: 1, standardCount: 1, tieredCount: 0, missingStartDateCount: 0 }
+      }
+    );
+
+    expect(liveWeeks.length).toBe(1);
+    expect(liveWeeks[0].week.isLiveEstimate).toBe(true);
+    expect(liveWeeks[0].week.weekKey).toBe("live_2026-12-13");
+    const alpha = liveWeeks[0].settingsRows.find((r) => r.driverName === "Driver Alpha")!;
+    const beta = liveWeeks[0].settingsRows.find((r) => r.driverName === "Driver Beta")!;
+    // Alpha: (500*0.95 + 20) - 100 = 395 avail -> full 150 installment -> 245 balance
+    expect(alpha.effectiveRate).toBe(0.95);
+    expect(alpha.loanDeduction).toBe(150);
+    expect(alpha.driverBalance).toBe(245);
+    // Beta: (100*0.90 + 10) - 50 = 50 avail < 200 installment -> capped at 50 -> 0 balance
+    expect(beta.effectiveRate).toBe(0.9);
+    expect(beta.loanDeduction).toBe(50);
+    expect(beta.driverBalance).toBe(0);
   });
 });

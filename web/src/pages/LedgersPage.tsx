@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import type { DriverPromoRecord, LoanRecord, LoansAndPromosResponse } from "@shared/types/api";
-import { callPortalApi } from "../api/client";
+import { callPortalApi, getCachedPortalData } from "../api/client";
 import { useAuth } from "../context/AuthContext";
+import { useDriverDrawer } from "../context/DriverDrawerContext";
 import { DataTable, type DataTableColumn } from "../components/ui/DataTable";
 import { KpiCard } from "../components/ui/KpiCard";
 import { PageSkeleton } from "../components/ui/Skeleton";
@@ -12,14 +13,23 @@ import { formatCurrency, formatIsoShort, formatPercent } from "../utils/format";
 
 export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: number; embedded?: boolean }) {
   const { token } = useAuth();
+  const { openDriverProfile } = useDriverDrawer();
   const [tab, setTab] = useState<"loans" | "promos">("loans");
   const [loanFilter, setLoanFilter] = useState<"all" | "active" | "paid_off">("all");
-  const [data, setData] = useState<LoansAndPromosResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<LoansAndPromosResponse | null>(() =>
+    getCachedPortalData<LoansAndPromosResponse>("ledgers", {}, token)
+  );
+  const [loading, setLoading] = useState(() => !data);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    const cached = getCachedPortalData<LoansAndPromosResponse>("ledgers", {}, token);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       const res = await callPortalApi<LoansAndPromosResponse>("ledgers", {}, { token });
@@ -46,7 +56,20 @@ export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: numb
   if (!data) return null;
 
   const loanColumns: DataTableColumn<LoanRecord>[] = [
-    { key: "driver", header: "Driver", sortValue: (r) => r.driverName, render: (r) => <span className="font-semibold">{r.driverName}</span> },
+    {
+      key: "driver",
+      header: "Driver",
+      sortValue: (r) => r.driverName,
+      render: (r) => (
+        <button
+          type="button"
+          onClick={() => openDriverProfile(r.driverName)}
+          className="font-semibold text-left hover:text-[#856814] dark:hover:text-[#F0DC82] hover:underline"
+        >
+          {r.driverName}
+        </button>
+      )
+    },
     { key: "loanDate", header: "Issued Date", sortValue: (r) => r.loanDate, render: (r) => <span>{formatIsoShort(r.loanDate)}</span> },
     { key: "total", header: "Total Loan", align: "right", sortValue: (r) => r.totalLoan, render: (r) => <span className="font-mono tabular-nums">{formatCurrency(r.totalLoan)}</span> },
     { key: "install", header: "Weekly Inst.", align: "right", sortValue: (r) => r.weeklyInstallment, render: (r) => <span className="font-mono tabular-nums">{formatCurrency(r.weeklyInstallment)}</span> },
@@ -96,7 +119,20 @@ export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: numb
   ];
 
   const promoColumns: DataTableColumn<DriverPromoRecord>[] = [
-    { key: "driver", header: "Driver", sortValue: (r) => r.driverName, render: (r) => <span className="font-semibold">{r.driverName}</span> },
+    {
+      key: "driver",
+      header: "Driver",
+      sortValue: (r) => r.driverName,
+      render: (r) => (
+        <button
+          type="button"
+          onClick={() => openDriverProfile(r.driverName)}
+          className="font-semibold text-left hover:text-[#856814] dark:hover:text-[#F0DC82] hover:underline"
+        >
+          {r.driverName}
+        </button>
+      )
+    },
     {
       key: "startDate",
       header: "Starting Date",
@@ -165,7 +201,7 @@ export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: numb
             </h1>
           )}
           <p className="text-xs sm:text-sm text-[var(--ink-muted)] mt-0.5">
-            Pillar B · Reference Saturday {formatIsoShort(data.refSaturday)} · 2-Monday &amp; buffer rules evaluated live.
+            Reference Saturday {formatIsoShort(data.refSaturday)} · 2-Monday promo &amp; loan buffer rules evaluated live.
           </p>
         </div>
 

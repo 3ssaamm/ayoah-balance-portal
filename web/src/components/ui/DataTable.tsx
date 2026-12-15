@@ -10,6 +10,18 @@ export interface DataTableColumn<T> {
   csvValue?: (row: T) => string | number | null | undefined;
   render: (row: T) => React.ReactNode;
   className?: string;
+  sticky?: "left" | "right";
+  stickyOffsetClass?: string;
+}
+
+function stickyClasses(col: DataTableColumn<never>, isHeader = false): string {
+  if (!col.sticky) return "";
+  const bg = isHeader ? "bg-[var(--surface-inset)]" : "bg-[var(--surface-card)]";
+  if (col.sticky === "left") {
+    return `sticky left-0 z-10 ${bg} border-r border-[var(--border-subtle)]`;
+  }
+  const offset = col.stickyOffsetClass || "right-0";
+  return `sticky ${offset} z-10 ${bg} border-l border-[var(--border-subtle)]`;
 }
 
 interface DataTableProps<T> {
@@ -93,9 +105,9 @@ export function DataTable<T>({
             {title && <h3 className="text-base font-semibold text-[var(--ink-primary)]">{title}</h3>}
             {subtitle && <p className="text-xs text-[var(--ink-muted)] mt-0.5">{subtitle}</p>}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {searchFilter && (
-              <div className="relative flex-1 sm:flex-initial min-w-[190px]">
+              <div className="relative flex-1 sm:flex-initial min-w-[165px]">
                 <Search className="h-4 w-4 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="search"
@@ -129,8 +141,9 @@ export function DataTable<T>({
                 const alignCls =
                   col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left";
                 const sortable = Boolean(col.sortValue);
+                const stickyCls = stickyClasses(col as DataTableColumn<never>, true);
                 return (
-                  <th key={col.key} className={`px-3.5 py-3 font-semibold whitespace-nowrap ${alignCls} ${col.className || ""}`}>
+                  <th key={col.key} className={`px-3.5 py-3 font-semibold whitespace-nowrap ${alignCls} ${stickyCls} ${col.className || ""}`}>
                     {sortable ? (
                       <button
                         type="button"
@@ -171,8 +184,9 @@ export function DataTable<T>({
                   {columns.map((col) => {
                     const alignCls =
                       col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left";
+                    const stickyCls = stickyClasses(col as DataTableColumn<never>, false);
                     return (
-                      <td key={col.key} className={`px-3.5 py-3 whitespace-nowrap ${alignCls} ${col.className || ""}`}>
+                      <td key={col.key} className={`px-3.5 py-3 whitespace-nowrap ${alignCls} ${stickyCls} ${col.className || ""}`}>
                         {col.render(row)}
                       </td>
                     );

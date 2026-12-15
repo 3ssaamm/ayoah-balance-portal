@@ -1,6 +1,7 @@
 import type { DriverPayslipDetail, SharedDriverPayslipView } from "@shared/types/api";
 import { AyoahLogo } from "../brand/AyoahLogo";
-import { formatCurrency, formatIsoShort, formatPercent } from "../../utils/format";
+import { StatusBadge } from "../ui/StatusBadge";
+import { formatCurrency, formatIsoShort, formatPercent, formatWeekDisplayLabel } from "../../utils/format";
 
 export function DriverPayslipBody({
   payslip
@@ -16,10 +17,11 @@ export function DriverPayslipBody({
             <span className="text-xs font-bold uppercase tracking-widest text-[#856814] dark:text-[#D4AF37]">
               Driver Statement
             </span>
+            {payslip.week.isLiveEstimate && <StatusBadge tone="amber">LIVE ESTIMATE</StatusBadge>}
           </div>
           <h2 className="text-2xl font-bold text-[var(--ink-primary)] mt-1">{payslip.driverName}</h2>
           <p className="text-xs text-[var(--ink-muted)] mt-1">
-            Pay Period: {formatIsoShort(payslip.week.payPeriodStart)} – {formatIsoShort(payslip.week.payPeriodEnd)}
+            Pay Period: {formatWeekDisplayLabel(payslip.week)}
           </p>
         </div>
         <div className="sm:text-right space-y-1 text-xs">

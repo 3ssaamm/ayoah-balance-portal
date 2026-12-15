@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { ChevronLeft, ChevronRight, CreditCard, FileText } from "lucide-react";
+import { ChevronLeft, ChevronRight, Columns3, CreditCard, FileText, Sparkles } from "lucide-react";
 import type { AdvanceRow, DriverPayslipDetail, WeeklyPayrollMeta, WeeklyPayrollResponse, WeeklySettingsRow } from "@shared/types/api";
-import { callPortalApi } from "../api/client";
+import { callPortalApi, getCachedPortalData } from "../api/client";
 import { useAuth } from "../context/AuthContext";
+import { useDriverDrawer } from "../context/DriverDrawerContext";
 import { DataTable, type DataTableColumn } from "../components/ui/DataTable";
 import { KpiCard } from "../components/ui/KpiCard";
 import { PageSkeleton } from "../components/ui/Skeleton";
@@ -17,16 +18,32 @@ type PayrollSubTab = "settings" | "advances" | "ledgers";
 
 export function PayrollPage({ refreshKey }: { refreshKey: number }) {
   const { token } = useAuth();
+  const { openDriverProfile } = useDriverDrawer();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [selectedWeek, setSelectedWeek] = useState<string>("");
+  const selectedWeek = searchParams.get("week") || "";
   const rawTab = searchParams.get("tab");
   const tab: PayrollSubTab =
     rawTab === "advances" ? "advances" : rawTab === "ledgers" ? "ledgers" : "settings";
+
   const setTab = (next: PayrollSubTab) => {
-    setSearchParams(next === "settings" ? {} : { tab: next }, { replace: true });
+    const nextParams: Record<string, string> = {};
+    if (selectedWeek) nextParams.week = selectedWeek;
+    if (next !== "settings") nextParams.tab = next;
+    setSearchParams(nextParams, { replace: true });
   };
-  const [data, setData] = useState<WeeklyPayrollResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+
+  const setSelectedWeek = (weekKey: string) => {
+    const nextParams: Record<string, string> = {};
+    if (weekKey) nextParams.week = weekKey;
+    if (tab !== "settings") nextParams.tab = tab;
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  const [showAllColumns, setShowAllColumns] = useState(false);
+  const [data, setData] = useState<WeeklyPayrollResponse | null>(() =>
+    getCachedPortalData<WeeklyPayrollResponse>("payrollWeek", selectedWeek ? { weekKey: selectedWeek } : {}, token)
+  );
+  const [loading, setLoading] = useState(() => !data);
   const [error, setError] = useState<string | null>(null);
 
   const [payslip, setPayslip] = useState<DriverPayslipDetail | null>(null);
@@ -34,14 +51,17 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
 
   const load = useCallback(
     async (weekKey?: string) => {
-      setLoading(true);
+      const payload = weekKey ? { weekKey } : {};
+      const cached = getCachedPortalData<WeeklyPayrollResponse>("payrollWeek", payload, token);
+      if (cached) {
+        setData(cached);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
       setError(null);
       try {
-        const res = await callPortalApi<WeeklyPayrollResponse>(
-          "payrollWeek",
-          weekKey ? { weekKey } : {},
-          { token }
-        );
+        const res = await callPortalApi<WeeklyPayrollResponse>("payrollWeek", payload, { token });
         if (res.data) {
           setData(res.data);
         }
@@ -55,7 +75,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
   );
 
   useEffect(() => {
-    load(selectedWeek || undefined);
+    void load(selectedWeek || undefined);
   }, [load, selectedWeek, refreshKey]);
 
   const openPayslip = async (driverName: string) => {
@@ -107,6 +127,8 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
     return monthGroups.find((g) => g.monthKey === activeMonthBucket)?.weeks || sortedWeeks;
   }, [monthGroups, activeMonthBucket, sortedWeeks]);
 
+  const latestLiveWeek = useMemo(() => sortedWeeks.find((w) => w.isLiveEstimate) || null, [sortedWeeks]);
+
   if (loading && !data) return <PageSkeleton />;
   if (error && !data) return <ErrorBanner message={error} onRetry={() => load(selectedWeek || undefined)} />;
   if (!data) return null;
@@ -115,13 +137,25 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
   const canGoNewer = activeWeekIndex > 0;
   const canGoOlder = activeWeekIndex >= 0 && activeWeekIndex < sortedWeeks.length - 1;
 
-  const settingsColumns: DataTableColumn<WeeklySettingsRow>[] = [
+  const allSettingsColumns: DataTableColumn<WeeklySettingsRow>[] = [
     {
       key: "driverName",
       header: "Driver",
+      sticky: showAllColumns ? "left" : undefined,
       sortValue: (r) => r.driverName,
       csvValue: (r) => r.driverName,
-      render: (r) => <span className="font-semibold text-[var(--ink-primary)]">{r.driverName}</span>
+      render: (r) => (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            openDriverProfile(r.driverName);
+          }}
+          className="font-semibold text-[var(--ink-primary)] hover:text-[#856814] dark:hover:text-[#F0DC82] hover:underline text-left"
+        >
+          {r.driverName}
+        </button>
+      )
     },
     {
       key: "grossFare",
@@ -205,18 +239,6 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
       render: (r) => <span className="font-mono tabular-nums">{formatCurrency(r.loanDeduction)}</span>
     },
     {
-      key: "driverBalance",
-      header: "Driver Balance",
-      align: "right",
-      sortValue: (r) => r.driverBalance,
-      csvValue: (r) => r.driverBalance,
-      render: (r) => (
-        <span className="font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-          {formatCurrency(r.driverBalance)}
-        </span>
-      )
-    },
-    {
       key: "companyFee",
       header: "Company Fee",
       align: "right",
@@ -235,15 +257,30 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
       )
     },
     {
+      key: "driverBalance",
+      header: "Driver Balance",
+      align: "right",
+      sticky: showAllColumns ? "right" : undefined,
+      stickyOffsetClass: "right-[86px]",
+      sortValue: (r) => r.driverBalance,
+      csvValue: (r) => r.driverBalance,
+      render: (r) => (
+        <span className="font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+          {formatCurrency(r.driverBalance)}
+        </span>
+      )
+    },
+    {
       key: "payslip",
       header: "Payslip",
       align: "center",
+      sticky: showAllColumns ? "right" : undefined,
       render: (r) => (
         <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            openPayslip(r.driverName);
+            void openPayslip(r.driverName);
           }}
           className="inline-flex items-center gap-1 rounded-lg border border-[#D4AF37]/45 bg-[#D4AF37]/12 hover:bg-[#D4AF37]/25 px-2.5 py-1.5 text-xs font-semibold text-[#856814] dark:text-[#F0DC82] min-h-[34px] transition-colors"
         >
@@ -253,6 +290,20 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
       )
     }
   ];
+
+  const compactKeys = new Set([
+    "driverName",
+    "grossFare",
+    "effectiveRate",
+    "cashCollected",
+    "loanDeduction",
+    "companyFee",
+    "driverBalance",
+    "payslip"
+  ]);
+  const visibleColumns = showAllColumns
+    ? allSettingsColumns
+    : allSettingsColumns.filter((c) => compactKeys.has(c.key));
 
   const advanceColumns: DataTableColumn<AdvanceRow>[] = [
     { key: "driver", header: "Driver Name", sortValue: (r) => r.driverName, render: (r) => <span className="font-semibold">{r.driverName}</span> },
@@ -268,14 +319,25 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--ink-primary)]">
-            Weekly Payroll & Payslips
+            Weekly Payroll &amp; Payslips
           </h1>
           <p className="text-xs sm:text-sm text-[var(--ink-muted)] mt-0.5">
-            Pillar B · Evaluated formula values from Settings, Advances, and daily breakdown payslips.
+            Driver settlements, advances, loan amortization &amp; promo rates
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {tab !== "ledgers" && latestLiveWeek && !data.week.isLiveEstimate && (
+            <button
+              type="button"
+              onClick={() => setSelectedWeek(latestLiveWeek.weekKey)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/50 bg-[#D4AF37]/15 hover:bg-[#D4AF37]/25 px-3 py-1.5 text-xs font-semibold text-[#856814] dark:text-[#F0DC82] min-h-[38px] transition-colors"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Live Current Week
+            </button>
+          )}
+
           {tab !== "ledgers" && (
             <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-1">
               {monthGroups.length > 1 && (
@@ -378,6 +440,15 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
         <LedgersPage refreshKey={refreshKey} embedded />
       ) : (
         <>
+          {data.week.isLiveEstimate && (
+            <div className="rounded-xl border border-[#D4AF37]/50 bg-[#D4AF37]/12 p-3.5 flex items-start gap-2.5 text-xs text-[#856814] dark:text-[#F0DC82]">
+              <Sparkles className="h-4 w-4 shrink-0 mt-0.5" />
+              <div>
+                <strong>LIVE ESTIMATE · FROM DAILY BALANCE:</strong> Calculated from active Daily Balance shifts + Master DB rates and eligible loan installments. Cash advances, manual overrides, and refunds from a finalized Saturday sheet are not yet locked.
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <KpiCard label="Total Driver Payout" value={formatCurrency(t.driverBalance)} sublabel={`${data.settingsRows.length} drivers`} accent />
             <KpiCard label="Company Fee" value={formatCurrency(t.companyFee)} sublabel={`Weighted rate ${formatPercent(t.weightedRate, 1)}`} accent />
@@ -388,30 +459,62 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
           {tab === "settings" ? (
             <DataTable
               title={`Weekly Settings Audit — ${activeWeekDisplay}`}
-              subtitle="Click any driver row or 'View' to open their printable PDF payslip"
+              subtitle="Click any driver name for their 360° profile, or 'View' for their printable payslip"
               rows={data.settingsRows}
-              columns={settingsColumns}
+              columns={visibleColumns}
               rowKey={(r) => r.driverName}
               onRowClick={(r) => openPayslip(r.driverName)}
               searchPlaceholder="Search driver..."
               searchFilter={(r, q) => r.driverName.toLowerCase().includes(q)}
               csvFilename={`ayoah-payroll-${data.week.weekKey}.csv`}
+              headerActions={
+                <button
+                  type="button"
+                  onClick={() => setShowAllColumns((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold min-h-[40px] transition-colors ${
+                    showAllColumns
+                      ? "border-[#D4AF37]/60 bg-[#D4AF37]/15 text-[#856814] dark:text-[#F0DC82]"
+                      : "border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--ink-primary)] hover:border-[#D4AF37]/60"
+                  }`}
+                >
+                  <Columns3 className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />
+                  {showAllColumns ? "Compact (8 cols)" : "Full Audit (14 cols)"}
+                </button>
+              }
               footerRow={
-                <tr className="font-mono text-xs tabular-nums">
-                  <td className="px-3.5 py-3 font-sans font-bold">Total</td>
-                  <td className="px-3.5 py-3 text-right">{formatCurrency(t.grossFare)}</td>
-                  <td className="px-3.5 py-3 text-right">{formatCurrency(t.tolls)}</td>
-                  <td className="px-3.5 py-3 text-right">{formatCurrency(t.priceNoToll)}</td>
-                  <td className="px-3.5 py-3 text-center">{formatPercent(t.weightedRate, 2)}</td>
-                  <td className="px-3.5 py-3 text-right">{formatCurrency(t.driverTotal)}</td>
-                  <td className="px-3.5 py-3 text-right">{formatCurrency(t.cashCollected)}</td>
-                  <td className="px-3.5 py-3 text-right">{formatCurrency(t.creditsDebits)}</td>
-                  <td className="px-3.5 py-3 text-right">{formatCurrency(t.refundsAdditions)}</td>
-                  <td className="px-3.5 py-3 text-right">{formatCurrency(t.loanDeduction)}</td>
-                  <td className="px-3.5 py-3 text-right text-emerald-600 dark:text-emerald-400 font-bold">{formatCurrency(t.driverBalance)}</td>
-                  <td className="px-3.5 py-3 text-right">{formatCurrency(t.companyFee)}</td>
-                  <td className="px-3.5 py-3" colSpan={2} />
-                </tr>
+                showAllColumns ? (
+                  <tr className="font-mono text-xs tabular-nums">
+                    <td className="px-3.5 py-3 font-sans font-bold sticky left-0 z-10 bg-[var(--surface-inset)] border-r border-[var(--border-subtle)]">Total</td>
+                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.grossFare)}</td>
+                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.tolls)}</td>
+                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.priceNoToll)}</td>
+                    <td className="px-3.5 py-3 text-center">{formatPercent(t.weightedRate, 2)}</td>
+                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.driverTotal)}</td>
+                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.cashCollected)}</td>
+                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.creditsDebits)}</td>
+                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.refundsAdditions)}</td>
+                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.loanDeduction)}</td>
+                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.companyFee)}</td>
+                    <td className="px-3.5 py-3" />
+                    <td className="px-3.5 py-3 text-right text-emerald-600 dark:text-emerald-400 font-bold sticky right-[86px] z-10 bg-[var(--surface-inset)] border-l border-[var(--border-subtle)]">
+                      {formatCurrency(t.driverBalance)}
+                    </td>
+                    <td className="px-3.5 py-3 sticky right-0 z-10 bg-[var(--surface-inset)] border-l border-[var(--border-subtle)]" />
+                  </tr>
+                ) : (
+                  <tr className="font-mono text-xs tabular-nums">
+                    <td className="px-3.5 py-3 font-sans font-bold">Total</td>
+                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.grossFare)}</td>
+                    <td className="px-3.5 py-3 text-center">{formatPercent(t.weightedRate, 2)}</td>
+                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.cashCollected)}</td>
+                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.loanDeduction)}</td>
+                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.companyFee)}</td>
+                    <td className="px-3.5 py-3 text-right text-emerald-600 dark:text-emerald-400 font-bold">
+                      {formatCurrency(t.driverBalance)}
+                    </td>
+                    <td className="px-3.5 py-3" />
+                  </tr>
+                )
               }
             />
           ) : (

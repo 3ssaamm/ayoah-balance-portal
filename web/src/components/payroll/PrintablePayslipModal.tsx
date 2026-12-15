@@ -87,24 +87,28 @@ export function PrintablePayslipModal({
           <div className="flex flex-wrap items-center gap-2">
             {payslip && (
               <>
-                <button
-                  type="button"
-                  onClick={handleCopyShareLink}
-                  disabled={sharing}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] hover:border-[#D4AF37]/60 px-3.5 py-2 text-xs font-semibold text-[var(--ink-primary)] min-h-[38px] disabled:opacity-60"
-                >
-                  {copiedUrl ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Link2 className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />}
-                  {copiedUrl ? "Link Copied" : "7-Day Share Link"}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleWhatsAppShare}
-                  disabled={sharing}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 px-3.5 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 min-h-[38px] disabled:opacity-60"
-                >
-                  <MessageCircle className="h-3.5 w-3.5" />
-                  WhatsApp
-                </button>
+                {!payslip.week.isLiveEstimate && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleCopyShareLink}
+                      disabled={sharing}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] hover:border-[#D4AF37]/60 px-3.5 py-2 text-xs font-semibold text-[var(--ink-primary)] min-h-[38px] disabled:opacity-60"
+                    >
+                      {copiedUrl ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Link2 className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />}
+                      {copiedUrl ? "Link Copied" : "7-Day Share Link"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleWhatsAppShare}
+                      disabled={sharing}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 px-3.5 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 min-h-[38px] disabled:opacity-60"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      WhatsApp
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => window.print()}

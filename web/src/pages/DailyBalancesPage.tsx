@@ -1,8 +1,10 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ArrowDownUp, Calendar, Download, Search } from "lucide-react";
 import type { DailyBalanceMonthResponse, DailyBalanceRow } from "@shared/types/api";
-import { callPortalApi } from "../api/client";
+import { callPortalApi, getCachedPortalData } from "../api/client";
 import { useAuth } from "../context/AuthContext";
+import { useDriverDrawer } from "../context/DriverDrawerContext";
 import { KpiCard } from "../components/ui/KpiCard";
 import { PageSkeleton } from "../components/ui/Skeleton";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
@@ -26,24 +28,34 @@ interface DailyGroup {
 
 export function DailyBalancesPage({ refreshKey }: { refreshKey: number }) {
   const { token } = useAuth();
-  const [selectedMonth, setSelectedMonth] = useState<string>("");
+  const { openDriverProfile } = useDriverDrawer();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedMonth = searchParams.get("month") || "";
+  const setSelectedMonth = (mk: string) => {
+    setSearchParams(mk ? { month: mk } : {}, { replace: true });
+  };
   const [selectedDriver, setSelectedDriver] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
-  const [data, setData] = useState<DailyBalanceMonthResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<DailyBalanceMonthResponse | null>(() =>
+    getCachedPortalData<DailyBalanceMonthResponse>("dailyBalance", selectedMonth ? { monthKey: selectedMonth } : {}, token)
+  );
+  const [loading, setLoading] = useState(() => !data);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(
     async (monthKey?: string) => {
-      setLoading(true);
+      const payload = monthKey ? { monthKey } : {};
+      const cached = getCachedPortalData<DailyBalanceMonthResponse>("dailyBalance", payload, token);
+      if (cached) {
+        setData(cached);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
       setError(null);
       try {
-        const res = await callPortalApi<DailyBalanceMonthResponse>(
-          "dailyBalance",
-          monthKey ? { monthKey } : {},
-          { token }
-        );
+        const res = await callPortalApi<DailyBalanceMonthResponse>("dailyBalance", payload, { token });
         if (res.data) {
           setData(res.data);
         }
@@ -175,7 +187,7 @@ export function DailyBalancesPage({ refreshKey }: { refreshKey: number }) {
             Monthly Daily Balances
           </h1>
           <p className="text-xs sm:text-sm text-[var(--ink-muted)] mt-0.5">
-            Pillar A · Daily driver performance grouped by operating day
+            Daily driver earnings &amp; trip shifts grouped by operating day
           </p>
         </div>
 
@@ -323,7 +335,13 @@ export function DailyBalancesPage({ refreshKey }: { refreshKey: number }) {
                         className="border-b border-[var(--border-subtle)] hover:bg-[#D4AF37]/[0.05] transition-colors"
                       >
                         <td className="px-3.5 py-2.5 pl-5 border-l-2 border-[#D4AF37]/50 font-medium text-[var(--ink-primary)] whitespace-nowrap">
-                          {r.driver}
+                          <button
+                            type="button"
+                            onClick={() => openDriverProfile(r.driver)}
+                            className="font-semibold hover:text-[#856814] dark:hover:text-[#F0DC82] hover:underline text-left"
+                          >
+                            {r.driver}
+                          </button>
                         </td>
                         <td className="px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                           {formatCurrency(r.grossFare)}

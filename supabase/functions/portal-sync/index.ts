@@ -651,6 +651,32 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(200, { ok: true, data: { accepted: true } });
     }
 
+    if (action === "get_driver_ledger_slice") {
+      const driverName = String(body.driverName || "").trim();
+      if (!driverName) {
+        return jsonResponse(400, { ok: false, error: { code: "BAD_REQUEST", message: "driverName is required." } });
+      }
+      const res = await fetch(
+        `${supabaseUrl}/rest/v1/portal_snapshots?snapshot_key=eq.ledgers&select=payload&limit=1`,
+        { headers: serviceHeaders(serviceKey) }
+      );
+      if (!res.ok) throw new Error(`Ledgers snapshot query failed (${res.status})`);
+      const rows = (await res.json()) as Array<{
+        payload?: {
+          loans?: Array<{ driverName?: string; status?: string }>;
+          promos?: Array<{ driverName?: string }>;
+        };
+      }>;
+      const targetNorm = driverName.toLowerCase();
+      const payloadObj = rows[0]?.payload || {};
+      const loans = (payloadObj.loans || []).filter(
+        (l) => String(l.driverName || "").trim().toLowerCase() === targetNorm
+      );
+      const promo =
+        (payloadObj.promos || []).find((p) => String(p.driverName || "").trim().toLowerCase() === targetNorm) || null;
+      return jsonResponse(200, { ok: true, data: { loans, promo } });
+    }
+
     if (action === "get_driver_payslip") {
       const weekKey = String(body.weekKey || "").trim();
       const driverName = String(body.driverName || "").trim();

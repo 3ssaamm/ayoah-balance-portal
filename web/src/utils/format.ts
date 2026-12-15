@@ -68,6 +68,7 @@ export interface WeekLabelInput {
   payPeriodStart?: string | null;
   payPeriodEnd?: string | null;
   modifiedTime?: string;
+  isLiveEstimate?: boolean;
 }
 
 function parseLegacyStampFromLabel(label: string): { year: number; month: number; day: number } | null {
@@ -95,24 +96,25 @@ export function extractWeekSortDate(week: WeekLabelInput): string {
 
 export function formatWeekDisplayLabel(week: WeekLabelInput | null | undefined): string {
   if (!week) return "—";
+  const suffix = week.isLiveEstimate ? " · Live Estimate" : "";
   const start = parseYmd(week.payPeriodStart);
   const end = parseYmd(week.payPeriodEnd);
   if (start && end) {
     const sm = SHORT_MONTHS[start.month - 1];
     const em = SHORT_MONTHS[end.month - 1];
     if (start.year === end.year && start.month === end.month) {
-      return `${sm} ${start.day} – ${end.day}, ${end.year}`;
+      return `${sm} ${start.day} – ${end.day}, ${end.year}${suffix}`;
     }
     if (start.year === end.year) {
-      return `${sm} ${start.day} – ${em} ${end.day}, ${end.year}`;
+      return `${sm} ${start.day} – ${em} ${end.day}, ${end.year}${suffix}`;
     }
-    return `${sm} ${start.day}, ${start.year} – ${em} ${end.day}, ${end.year}`;
+    return `${sm} ${start.day}, ${start.year} – ${em} ${end.day}, ${end.year}${suffix}`;
   }
   const legacy = parseLegacyStampFromLabel(week.label);
   if (legacy) {
-    return `${SHORT_MONTHS[legacy.month - 1]} ${legacy.day}, ${legacy.year} (Legacy)`;
+    return `${SHORT_MONTHS[legacy.month - 1]} ${legacy.day}, ${legacy.year} (Legacy)${suffix}`;
   }
-  return week.label;
+  return `${week.label}${suffix}`;
 }
 
 export function getWeekMonthBucket(week: WeekLabelInput): { monthKey: string; monthLabel: string } {

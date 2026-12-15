@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { HashRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import type { PortalRole } from "@shared/types/api";
-import { callPortalApi, registerSyncedAtHandler } from "./api/client";
+import { callPortalApi, invalidatePortalCache, registerSyncedAtHandler } from "./api/client";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { DriverDrawerProvider } from "./context/DriverDrawerContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { AppShell } from "./components/layout/AppShell";
 import { LoginPage } from "./pages/LoginPage";
@@ -15,7 +16,7 @@ import { MyPayslipsPage } from "./pages/MyPayslipsPage";
 import { SharedPayslipViewPage } from "./pages/SharedPayslipViewPage";
 import { AcceptInvitePage } from "./pages/AcceptInvitePage";
 
-function extractSupabaseHashInviteToken(): string | null {
+function extractSupabaseHashInviteToken(): { token: string; mode: "invite" | "recovery" } | null {
   if (typeof window === "undefined") return null;
   const rawHash = window.location.hash || "";
   if (!rawHash.includes("access_token=")) return null;
@@ -26,7 +27,7 @@ function extractSupabaseHashInviteToken(): string | null {
   const type = params.get("type");
   if (token && (type === "invite" || type === "recovery" || type === "signup")) {
     window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/accept-invite`);
-    return token;
+    return { token, mode: type === "recovery" ? "recovery" : "invite" };
   }
   return null;
 }
@@ -41,9 +42,11 @@ function RoleGate({ allowed, children }: { allowed: PortalRole[]; children: JSX.
 
 function AuthenticatedPortal({
   inviteAccessToken,
+  inviteMode,
   onClearInviteToken
 }: {
   inviteAccessToken: string | null;
+  inviteMode: "invite" | "recovery";
   onClearInviteToken: () => void;
 }) {
   const { isAuthenticated, token, user } = useAuth();
@@ -63,6 +66,7 @@ function AuthenticatedPortal({
     setSyncError(null);
     try {
       await callPortalApi("syncSupabase", {}, { token });
+      invalidatePortalCache();
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : "Failed to sync Google Sheets.");
     } finally {
@@ -71,11 +75,12 @@ function AuthenticatedPortal({
     }
   }, [isRefreshing, token]);
 
-  // Public invite setup route bypasses login cleanly
+  // Public invite / password recovery setup route bypasses login cleanly
   if (location.pathname.startsWith("/accept-invite")) {
     return (
       <AcceptInvitePage
         supabaseAccessToken={inviteAccessToken}
+        mode={inviteMode}
         onConsumed={onClearInviteToken}
       />
     );
@@ -164,17 +169,22 @@ function AuthenticatedPortal({
 }
 
 export function App() {
-  const [inviteAccessToken, setInviteAccessToken] = useState<string | null>(() => extractSupabaseHashInviteToken());
+  const [inviteInfo, setInviteInfo] = useState<{ token: string; mode: "invite" | "recovery" } | null>(() =>
+    extractSupabaseHashInviteToken()
+  );
 
   return (
     <ThemeProvider>
       <AuthProvider>
-        <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-          <AuthenticatedPortal
-            inviteAccessToken={inviteAccessToken}
-            onClearInviteToken={() => setInviteAccessToken(null)}
-          />
-        </HashRouter>
+        <DriverDrawerProvider>
+          <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+            <AuthenticatedPortal
+              inviteAccessToken={inviteInfo?.token ?? null}
+              inviteMode={inviteInfo?.mode ?? "invite"}
+              onClearInviteToken={() => setInviteInfo(null)}
+            />
+          </HashRouter>
+        </DriverDrawerProvider>
       </AuthProvider>
     </ThemeProvider>
   );
