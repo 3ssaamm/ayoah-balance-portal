@@ -31,17 +31,41 @@ function computeDispatchPayrollWithBonus(rawEmployees, options) {
     ? opts.excluded.map(function (s) { return String(s || "").trim().toLowerCase(); }).filter(Boolean)
     : DEFAULT_BONUS_EXCLUDED;
 
+  var sourceEmployees = (rawEmployees || []).slice();
+  var hasNour = sourceEmployees.some(function (emp) {
+    return String((emp && emp.name) || "").trim().toLowerCase() === "nour";
+  });
+  if (!hasNour && opts.includeSelfCalcNour !== false) {
+    sourceEmployees.unshift({
+      name: "Nour",
+      isDR: false,
+      isSelfCalculated: true,
+      note: "Self-calc (~6h/day, 5d/wk)",
+      totalWT: 0,
+      totalOT: 0,
+      rate: 0,
+      baseComp: 0
+    });
+  }
+
+  var activeLeaderCount = 0;
   var eligibleDispatchers = 0;
-  var mapped = (rawEmployees || []).map(function (emp) {
+  var mapped = sourceEmployees.map(function (emp) {
     var lower = String(emp.name || "").trim().toLowerCase();
     var isLeader = leadersList.indexOf(lower) !== -1;
     var isExcluded = excludedList.indexOf(lower) !== -1;
-    if (!isLeader && !emp.isDR && !isExcluded) {
-      eligibleDispatchers++;
+    if (!emp.isDR && !isExcluded) {
+      if (isLeader) {
+        activeLeaderCount++;
+      } else {
+        eligibleDispatchers++;
+      }
     }
     return {
       name: emp.name,
       isDR: Boolean(emp.isDR),
+      isSelfCalculated: Boolean(emp.isSelfCalculated),
+      note: emp.note ? String(emp.note) : undefined,
       totalWT: r2(emp.totalWT),
       displayWT: emp.isDR ? r2(Number(emp.totalWT || 0) * 0.5) : r2(emp.totalWT),
       totalOT: r2(emp.totalOT),
@@ -54,7 +78,7 @@ function computeDispatchPayrollWithBonus(rawEmployees, options) {
     };
   });
 
-  var totalShares = totalEgp > 0 ? (leadersList.length * 2) + eligibleDispatchers : 0;
+  var totalShares = totalEgp > 0 ? (activeLeaderCount * 2) + eligibleDispatchers : 0;
   var valuePerShare = totalShares > 0 ? totalEgp / totalShares : 0;
 
   var grandWT = 0;
@@ -109,6 +133,9 @@ function _buildDispatchPeriodRecordFromTab(parsedTab, sheetName, modifiedIso, bo
       sheetName: sheetName,
       modifiedTime: modifiedIso || null,
       bonusUsdPool: Number((bonusOpts && bonusOpts.bonusUsdPool) || 0),
+      bonusSource: (bonusOpts && bonusOpts.bonusSource) || "manual",
+      bonusSheetGrandTotal: (bonusOpts && typeof bonusOpts.bonusSheetGrandTotal === "number") ? bonusOpts.bonusSheetGrandTotal : undefined,
+      bonusQualifiedCount: (bonusOpts && typeof bonusOpts.bonusQualifiedCount === "number") ? bonusOpts.bonusQualifiedCount : undefined,
       usdToEgpRate: Number((bonusOpts && bonusOpts.usdToEgpRate) || 0),
       totalEgpPool: computed.totalEgpPool,
       employees: computed.employees,
@@ -118,7 +145,7 @@ function _buildDispatchPeriodRecordFromTab(parsedTab, sheetName, modifiedIso, bo
   };
 }
 
-function buildDispatchPayrollRecords(config, warnings, preloadedWt) {
+function buildDispatchPayrollRecords(config, warnings, preloadedWt, bonusByMonthKey) {
   if (!config.workingTimeSpreadsheetId) {
     return [];
   }
@@ -126,9 +153,14 @@ function buildDispatchPayrollRecords(config, warnings, preloadedWt) {
   var records = [];
   for (var i = 0; i < wt.tabs.length; i++) {
     var entry = wt.tabs[i];
+    var mk = _normalizeSheetMonthKey(entry.sheetName);
+    var bInfo = mk && bonusByMonthKey ? bonusByMonthKey[mk] : null;
     records.push(
       _buildDispatchPeriodRecordFromTab(entry.parsed, entry.sheetName, wt.fileUpdated, {
-        bonusUsdPool: 0,
+        bonusUsdPool: bInfo ? Number(bInfo.bonusUsdPool || 0) : 0,
+        bonusSource: bInfo && bInfo.hasBonusSheet ? "daily_balance_bonus_sheet" : "manual",
+        bonusSheetGrandTotal: bInfo ? Number(bInfo.grandTotalCredit || 0) : undefined,
+        bonusQualifiedCount: bInfo ? Number(bInfo.qualifiedEntriesCount || 0) : undefined,
         usdToEgpRate: 0
       })
     );
@@ -203,7 +235,11 @@ function commitDispatchPayrollToSheet(config, payload) {
     ];
     for (var i = 0; i < period.employees.length; i++) {
       var emp = period.employees[i];
-      mgtData.push([emp.name, emp.displayWT, emp.totalOT, emp.rate, emp.baseComp, emp.bonus, emp.totalComp]);
+      if (emp.isSelfCalculated) {
+        mgtData.push([emp.name + " (Self-Calc)", "Self-calc", 0, 0, 0, emp.bonus, emp.totalComp]);
+      } else {
+        mgtData.push([emp.name, emp.displayWT, emp.totalOT, emp.rate, emp.baseComp, emp.bonus, emp.totalComp]);
+      }
     }
     mgtData.push(["GRAND TOTAL", period.totals.totalWT, period.totals.totalOT, "", period.totals.baseComp, period.totals.bonus, period.totals.totalComp]);
 
@@ -218,7 +254,15 @@ function commitDispatchPayrollToSheet(config, payload) {
     currentRow += mgtData.length + 3;
     for (var p = 0; p < period.employees.length; p++) {
       var eRow = period.employees[p];
-      var slipRows = eRow.isDR
+      if (eRow.isSelfCalculated && eRow.bonus <= 0) continue;
+      var slipRows = eRow.isSelfCalculated
+        ? [
+            ["PAYSLIP: " + eRow.name, "", "", "", "", "", ""],
+            ["Pay Period:", "", "", "", "", period.label, ""],
+            ["Schedule:", "", "", "", "", "~6h/day, 5d/wk (Self-calc)", ""],
+            ["Base Compensation:", "", "", "", "", "Self-calculated", ""]
+          ]
+        : eRow.isDR
         ? [
             ["PAYSLIP: " + eRow.name, "", "", "", "", "", ""],
             ["Pay Period:", "", "", "", "", period.label, ""],

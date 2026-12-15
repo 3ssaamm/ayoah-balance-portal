@@ -106,6 +106,31 @@ describe("Parsers.js — A:K Isolation, Merged Dates, Formula-First & Domain Rul
     expect(agg.totals.creditDeltaPct).toBe(50);
   });
 
+  it("parses monthly Bonus tab (Grand Total, 0.5% Bonus) and handles empty Bonus tab cleanly", () => {
+    const bonusGrid = [
+      ["Driver", "Total Credit", "Week Period"],
+      ["Marcus Vance", "$2,100.00", "2026-12-01 - 2026-12-07"],
+      ["Elena Rostova", "$1,900.00", "2026-12-01 - 2026-12-07"],
+      ["", "", ""],
+      ["Grand Total", "$4,000.00", ""],
+      ["0.5% Bonus", "$20.00", ""]
+    ];
+    const parsed = parsers.parseDailyBonusSheetGrid(bonusGrid);
+    expect(parsed.hasBonusSheet).toBe(true);
+    expect(parsed.qualifiedEntriesCount).toBe(2);
+    expect(parsed.grandTotalCredit).toBe(4000);
+    expect(parsed.bonusUsdPool).toBe(20);
+
+    const emptyBonusGrid = [
+      ["Driver", "Total Credit", "Week Period"],
+      ["No drivers have reached the threshold yet for this period.", "", ""]
+    ];
+    const parsedEmpty = parsers.parseDailyBonusSheetGrid(emptyBonusGrid);
+    expect(parsedEmpty.hasBonusSheet).toBe(true);
+    expect(parsedEmpty.bonusUsdPool).toBe(0);
+    expect(parsedEmpty.qualifiedEntriesCount).toBe(0);
+  });
+
   it("uses spreadsheet timezone via Utilities.formatDate so Cairo midnight dates do not shift back 1 day", () => {
     const prevUtilities = globalThis.Utilities;
     try {

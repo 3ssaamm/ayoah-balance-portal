@@ -498,11 +498,16 @@ function refreshPortalIndexAndCache(config, forceFullRebuild, options) {
     var monthTz = typeof ssMonth.getSpreadsheetTimeZone === "function" ? ssMonth.getSpreadsheetTimeZone() : null;
     var parsed = _cParse().parseDailySummaryGrid(grid, meta.year, meta.monthIndex, monthTz);
 
+    var bonusSummary = typeof _readDailyBonusSummaryFromSs_ === "function"
+      ? _readDailyBonusSummaryFromSs_(ssMonth)
+      : { bonusUsdPool: 0, grandTotalCredit: 0, qualifiedEntriesCount: 0, hasBonusSheet: false };
+
     parsedMonthlyByKey[dm.key] = {
       drivers: parsed.driverSummaries.map(function (ds) { return ds.driver; }),
       rows: parsed.rows,
       driverSummaries: parsed.driverSummaries,
-      totals: parsed.totals
+      totals: parsed.totals,
+      bonusSummary: bonusSummary
     };
 
     for (var d = 0; d < parsed.dailyRollups.length; d++) {

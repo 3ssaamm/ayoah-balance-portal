@@ -3,11 +3,14 @@ import analytics from "../src/DispatchAnalyticsService.js";
 import paySvc from "../src/DispatchPayrollService.js";
 
 describe("DispatchAnalyticsService.js — V2 Pillar D Dispatch Efficiency & Performance KPIs", () => {
-  it("computes exact calendar dispatch hours (M/T/W/F=39, Thu=29, Sat=10, Sun=0)", () => {
+  it("computes exact calendar dispatch hours (M/T/W/F=36, Thu=26, Sat=10, Sun=0 with Nour 6h/day)", () => {
     // December 2026: 31 days (4 Sun, 4 Mon, 5 Tue, 5 Wed, 5 Thu, 4 Fri, 4 Sat)
-    // Hours = 4*39 + 5*39 + 5*39 + 5*29 + 4*39 + 4*10 = 156 + 195 + 195 + 145 + 156 + 40 = 887
+    // Hours = 4*36 + 5*36 + 5*36 + 5*26 + 4*36 + 4*10 = 144 + 180 + 180 + 130 + 144 + 40 = 818
     const decHrs = analytics.computeCalendarDispatchHours(2026, 12);
-    expect(decHrs).toBe(887);
+    expect(decHrs).toBe(818);
+
+    // Partial in-progress month Dec 1..14, 2026 has 10 weekdays * 6h = 60h for Nour
+    expect(analytics.computeFixedNourMonthHours(2026, 12, 14)).toBe(60);
   });
 
   it("parses Working Time sheet columns (WT, OT, DR) and computes efficiency ratios", () => {
@@ -110,5 +113,23 @@ describe("DispatchPayrollService.js — V2 Pillar E EGP Bonus Distribution", () 
     expect(res.employees[4].bonus).toBe(0); // DR
     expect(res.employees[4].displayWT).toBe(20);
     expect(res.totals.bonus).toBe(10000);
+  });
+
+  it("auto-adds self-calculated Nour with 2x leader bonus when Nour is absent from Working Time", () => {
+    const res = paySvc.computeDispatchPayrollWithBonus(
+      [
+        { name: "Muhammad", isDR: false, totalWT: 160, totalOT: 0, rate: 80, baseComp: 12800 },
+        { name: "Mariam", isDR: false, totalWT: 140, totalOT: 0, rate: 50, baseComp: 7000 }
+      ],
+      { bonusUsdPool: 100, usdToEgpRate: 50, leaders: ["nour", "muhammad"], excluded: ["mohanad"] }
+    );
+    // Nour (self-calc, 2 shares) + Muhammad (2 shares) + Mariam (1 share) = 5 shares -> E£5,000 / 5 = E£1,000/share
+    const nour = res.employees.find((e) => e.name === "Nour");
+    expect(nour).toBeDefined();
+    expect(nour.isSelfCalculated).toBe(true);
+    expect(nour.isLeader).toBe(true);
+    expect(nour.bonus).toBe(2000);
+    expect(nour.totalComp).toBe(2000);
+    expect(res.totals.bonus).toBe(5000);
   });
 });

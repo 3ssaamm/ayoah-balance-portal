@@ -173,6 +173,13 @@ export interface DailyBalanceDriverSummary {
   avgPerHour: number;
 }
 
+export interface DailyBonusSummary {
+  bonusUsdPool: number;
+  grandTotalCredit: number;
+  qualifiedEntriesCount: number;
+  hasBonusSheet: boolean;
+}
+
 export interface DailyBalanceMonthResponse {
   month: DailyBalanceMonthMeta;
   availableMonths: DailyBalanceMonthMeta[];
@@ -190,6 +197,7 @@ export interface DailyBalanceMonthResponse {
     fleetCommission: number;
     anomalyCount: number;
   };
+  bonusSummary?: DailyBonusSummary;
 }
 
 export interface WeeklyPayrollMeta {
@@ -473,6 +481,8 @@ export interface DispatchEfficiencyResponse {
 export interface DispatchEmployeeRow {
   name: string;
   isDR: boolean;
+  isSelfCalculated?: boolean;
+  note?: string;
   totalWT: number;
   displayWT: number;
   totalOT: number;
@@ -490,6 +500,9 @@ export interface DispatchPayrollPeriod {
   sheetName: string;
   modifiedTime: string | null;
   bonusUsdPool: number;
+  bonusSource?: "daily_balance_bonus_sheet" | "manual";
+  bonusSheetGrandTotal?: number;
+  bonusQualifiedCount?: number;
   usdToEgpRate: number;
   totalEgpPool: number;
   employees: DispatchEmployeeRow[];

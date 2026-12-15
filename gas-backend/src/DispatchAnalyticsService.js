@@ -14,11 +14,11 @@ function _daParse() {
 var DISPATCH_DAILY_OPERATING_WINDOW_HOURS = 20.0;
 var DISPATCH_AVG_CONCURRENT = 1.95;
 
-// Base weekday hours matching Dispatch-Efficiency-Ratio/Config.js:
-// Sun: 0, Mon: 39, Tue: 39, Wed: 39, Thu: 29, Fri: 39, Sat: 10
-var DISPATCH_HOURS_BY_DOW = [0, 39, 39, 39, 29, 39, 10];
+// Base weekday hours with Nour at 6h/day Mon-Fri:
+// Sun: 0, Mon: 36, Tue: 36, Wed: 36, Thu: 26, Fri: 36, Sat: 10
+var DISPATCH_HOURS_BY_DOW = [0, 36, 36, 36, 26, 36, 10];
 var EXCLUDED_DISPATCH_TIMESHEET_NAMES = ["abdulrahman", "abdelrahman", "abdo", "fares"];
-var FIXED_SCHEDULE_NOUR_DAILY_HOURS = 9;
+var FIXED_SCHEDULE_NOUR_DAILY_HOURS = 6;
 
 function computeCalendarDispatchHours(year, monthOneBased) {
   var daysInMonth = new Date(year, monthOneBased, 0).getDate();
@@ -30,10 +30,13 @@ function computeCalendarDispatchHours(year, monthOneBased) {
   return _daParse().roundToTwo(totalHours);
 }
 
-function computeFixedNourMonthHours(year, monthOneBased) {
+function computeFixedNourMonthHours(year, monthOneBased, maxDayOfMonth) {
   var daysInMonth = new Date(year, monthOneBased, 0).getDate();
+  var limitDay = (typeof maxDayOfMonth === "number" && maxDayOfMonth > 0 && maxDayOfMonth < daysInMonth)
+    ? Math.floor(maxDayOfMonth)
+    : daysInMonth;
   var total = 0;
-  for (var day = 1; day <= daysInMonth; day++) {
+  for (var day = 1; day <= limitDay; day++) {
     var dow = new Date(year, monthOneBased - 1, day).getDay();
     if (dow >= 1 && dow <= 5) {
       total += FIXED_SCHEDULE_NOUR_DAILY_HOURS;
@@ -190,7 +193,7 @@ function _normalizeSheetMonthKey(sheetName) {
   return parsed ? parsed.monthKey : null;
 }
 
-function _extractLaborFromTimesheetTab(parsedTab, year, monthOneBased) {
+function _extractLaborFromTimesheetTab(parsedTab, year, monthOneBased, maxDayOfMonth) {
   var r2 = _daParse().roundToTwo;
   if (!parsedTab || !parsedTab.employees || parsedTab.employees.length === 0) return null;
 
@@ -216,14 +219,14 @@ function _extractLaborFromTimesheetTab(parsedTab, year, monthOneBased) {
   }
 
   if (!hasNour) {
-    var nourHrs = computeFixedNourMonthHours(year, monthOneBased);
+    var nourHrs = computeFixedNourMonthHours(year, monthOneBased, maxDayOfMonth);
     wtSum += nourHrs;
     breakdown.push({
       name: "Nour",
       regularHours: nourHrs,
       overtimeHours: 0,
       totalHours: nourHrs,
-      source: "Fixed Schedule (9h/weekday)"
+      source: "Fixed Schedule (6h/day, 5d/wk · Self-calc)"
     });
   }
 
@@ -231,7 +234,7 @@ function _extractLaborFromTimesheetTab(parsedTab, year, monthOneBased) {
     standardHours: r2(wtSum),
     overtimeHours: r2(otSum),
     source: "timesheet",
-    label: "Timesheet (" + parsedTab.sheetName + ") + Fixed Nour (9h/weekday)",
+    label: "Timesheet (" + parsedTab.sheetName + ") + Fixed Nour (6h/day, 5d/wk)",
     dispatcherBreakdown: breakdown
   };
 }
@@ -247,7 +250,7 @@ function computeDispatchEfficiencyMonth(monthRes, laborInput) {
     standardHours: computeCalendarDispatchHours(meta.year, meta.month),
     overtimeHours: 0,
     source: "calendar_fallback",
-    label: "Calendar Schedule (39h M/T/W/F, 29h Thu, 10h Sat)",
+    label: "Calendar Schedule (36h M/T/W/F, 26h Thu, 10h Sat)",
     dispatcherBreakdown: []
   };
 
@@ -466,15 +469,34 @@ function buildWorkingTimeTabsByMonthKey_(config, warnings) {
 function buildDispatchEfficiencyRecords(config, monthKeys, cachedMonthPayloads, warnings, preloadedWt) {
   var tabsByMonth = preloadedWt ? preloadedWt.tabsByMonth : buildWorkingTimeTabsByMonthKey_(config, warnings);
   var out = [];
+  var now = new Date();
+  var curYear = now.getFullYear();
+  var curMonth = now.getMonth() + 1;
+
   for (var i = 0; i < monthKeys.length; i++) {
     var mk = monthKeys[i];
     var mRes = (cachedMonthPayloads && cachedMonthPayloads[mk])
       ? cachedMonthPayloads[mk]
       : getDailyBalanceMonthData(config, mk, { forceRefresh: false, skipIndexSync: true }).data;
 
+    var maxDayOfMonth = null;
+    if (mRes && mRes.month && mRes.month.year === curYear && mRes.month.month === curMonth && Array.isArray(mRes.rows) && mRes.rows.length > 0) {
+      var maxIso = "";
+      for (var r = 0; r < mRes.rows.length; r++) {
+        var iso = String(mRes.rows[r].isoDate || "");
+        if (iso.indexOf(mk + "-") === 0 && iso > maxIso) {
+          maxIso = iso;
+        }
+      }
+      if (maxIso.length === 10) {
+        var parsedDay = parseInt(maxIso.slice(8, 10), 10);
+        if (!isNaN(parsedDay) && parsedDay > 0) maxDayOfMonth = parsedDay;
+      }
+    }
+
     var labor = null;
     if (tabsByMonth[mk]) {
-      labor = _extractLaborFromTimesheetTab(tabsByMonth[mk], mRes.month.year, mRes.month.month);
+      labor = _extractLaborFromTimesheetTab(tabsByMonth[mk], mRes.month.year, mRes.month.month, maxDayOfMonth);
     }
     var eff = computeDispatchEfficiencyMonth(mRes, labor);
     out.push({

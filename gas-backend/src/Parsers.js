@@ -924,6 +924,74 @@ function parseMasterPromosGrid(grid, refSaturdayIso, tieredDriversList, timeZone
   };
 }
 
+/**
+ * Parses a monthly Daily Balance "Bonus" sheet (Cols A:C: Driver, Total Credit, Week Period,
+ * followed by "Grand Total" and "0.5% Bonus" summary rows).
+ */
+function parseDailyBonusSheetGrid(grid) {
+  var empty = {
+    bonusUsdPool: 0,
+    grandTotalCredit: 0,
+    qualifiedEntriesCount: 0,
+    hasBonusSheet: false
+  };
+  if (!grid || grid.length === 0) return empty;
+
+  var grandTotalCredit = 0;
+  var bonusUsdPool = 0;
+  var qualifiedEntriesCount = 0;
+  var foundTotalRow = false;
+  var foundBonusRow = false;
+  var headerSkipped = false;
+
+  for (var i = 0; i < grid.length; i++) {
+    var colA = String(grid[i][0] === null || grid[i][0] === undefined ? "" : grid[i][0]).trim();
+    var colALower = colA.toLowerCase();
+    var colBVal = roundToTwo(parseMoney(grid[i][1]));
+
+    if (!colA) continue;
+    if (colALower.indexOf("no drivers have reached") !== -1 || colALower.indexOf("no bonuses") !== -1) {
+      return {
+        bonusUsdPool: 0,
+        grandTotalCredit: 0,
+        qualifiedEntriesCount: 0,
+        hasBonusSheet: true
+      };
+    }
+    if (!headerSkipped && (colALower === "driver" || colALower === "driver name")) {
+      headerSkipped = true;
+      continue;
+    }
+    if (colALower === "grand total") {
+      grandTotalCredit = colBVal;
+      foundTotalRow = true;
+      continue;
+    }
+    if (colALower.indexOf("bonus") !== -1) {
+      bonusUsdPool = colBVal;
+      foundBonusRow = true;
+      continue;
+    }
+    if (!foundTotalRow && !foundBonusRow && colBVal > 0) {
+      qualifiedEntriesCount++;
+      if (!foundTotalRow) {
+        grandTotalCredit = roundToTwo(grandTotalCredit + colBVal);
+      }
+    }
+  }
+
+  if (!foundBonusRow && grandTotalCredit > 0) {
+    bonusUsdPool = roundToTwo(grandTotalCredit * 0.005);
+  }
+
+  return {
+    bonusUsdPool: roundToTwo(bonusUsdPool),
+    grandTotalCredit: roundToTwo(grandTotalCredit),
+    qualifiedEntriesCount: qualifiedEntriesCount,
+    hasBonusSheet: true
+  };
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     roundToTwo: roundToTwo,
@@ -937,6 +1005,7 @@ if (typeof module !== "undefined" && module.exports) {
     extractMonthAndYearFromFile: extractMonthAndYearFromFile,
     findHeaderIndex: findHeaderIndex,
     parseDailySummaryGrid: parseDailySummaryGrid,
+    parseDailyBonusSheetGrid: parseDailyBonusSheetGrid,
     aggregateRollupsByPeriod: aggregateRollupsByPeriod,
     parseLocalSettingsGrid: parseLocalSettingsGrid,
     parseAdvancesGrid: parseAdvancesGrid,

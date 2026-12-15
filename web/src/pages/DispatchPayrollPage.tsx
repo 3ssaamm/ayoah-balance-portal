@@ -22,7 +22,9 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
 
   // Interactive USD -> EGP Bonus Pool Calculator controls
   const [bonusUsd, setBonusUsd] = useState<number>(0);
-  const [usdToEgp, setUsdToEgp] = useState<number>(50);
+  const [usdToEgp, setUsdToEgp] = useState<number>(0);
+  const [liveFxRate, setLiveFxRate] = useState<number | null>(null);
+  const [fxSource, setFxSource] = useState<string>("");
   const [leadersSet, setLeadersSet] = useState<Set<string>>(() => new Set(["nour", "muhammad"]));
   const [excludedSet, setExcludedSet] = useState<Set<string>>(() => new Set(["mohanad"]));
   const [fetchingFx, setFetchingFx] = useState(false);
@@ -33,9 +35,18 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
     setLoading(true);
     setError(null);
     try {
-      const res = await callPortalApi<DispatchPayrollResponse>("dispatchPayroll", {}, { token });
-      if (res.data) {
-        setData(res.data);
+      const [payRes, fxRes] = await Promise.allSettled([
+        callPortalApi<DispatchPayrollResponse>("dispatchPayroll", {}, { token }),
+        callPortalApi<{ rate: number; source?: string }>("exchangeRate", {}, { token })
+      ]);
+      if (fxRes.status === "fulfilled" && fxRes.value.data?.rate) {
+        setLiveFxRate(fxRes.value.data.rate);
+        setFxSource(fxRes.value.data.source || "live");
+      }
+      if (payRes.status === "fulfilled" && payRes.value.data) {
+        setData(payRes.value.data);
+      } else if (payRes.status === "rejected") {
+        throw payRes.reason;
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load dispatcher payroll.");
@@ -53,36 +64,73 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
     return data.periods.find((p) => p.periodKey === selectedKey) || data.periods[0];
   }, [data, selectedKey]);
 
-  // Sync default bonus controls whenever switching period
+  // Sync default bonus controls whenever switching period or when live FX arrives for an uncommitted period
   useEffect(() => {
     if (!activePeriod) return;
     setBonusUsd(activePeriod.bonusUsdPool || 0);
-    setUsdToEgp(activePeriod.usdToEgpRate || 50);
-    const l = new Set<string>();
-    const ex = new Set<string>();
-    activePeriod.employees.forEach((e) => {
-      if (e.isLeader) l.add(e.name.toLowerCase());
-      if (e.isExcludedFromBonus) ex.add(e.name.toLowerCase());
-    });
-    if (l.size > 0) setLeadersSet(l);
-    if (ex.size > 0) setExcludedSet(ex);
-  }, [activePeriod]);
+    if (activePeriod.committedAt && activePeriod.usdToEgpRate > 0) {
+      setUsdToEgp(activePeriod.usdToEgpRate);
+    } else if (liveFxRate && liveFxRate > 0) {
+      setUsdToEgp(liveFxRate);
+    } else if (activePeriod.usdToEgpRate > 0) {
+      setUsdToEgp(activePeriod.usdToEgpRate);
+    }
+    const l = new Set<string>(["nour", "muhammad"]);
+    const ex = new Set<string>(["mohanad"]);
+    const hasCommittedLeaders = activePeriod.employees.some((e) => e.isLeader);
+    if (hasCommittedLeaders) {
+      l.clear();
+      ex.clear();
+      activePeriod.employees.forEach((e) => {
+        if (e.isLeader) l.add(e.name.toLowerCase());
+        if (e.isExcludedFromBonus) ex.add(e.name.toLowerCase());
+      });
+    }
+    setLeadersSet(l);
+    setExcludedSet(ex);
+  }, [activePeriod, liveFxRate]);
 
-  // Pure client-side Bonus Pool preview matching Dispatch-Pay-Sheet/Code.js
+  // Pure client-side Bonus Pool preview matching DispatchPayrollService.js
   const preview = useMemo(() => {
     if (!activePeriod) return null;
     const totalEgpPool = round2(Math.max(0, bonusUsd) * Math.max(0, usdToEgp));
+    const hasNour = activePeriod.employees.some((e) => e.name.trim().toLowerCase() === "nour");
+    const sourceEmployees: DispatchEmployeeRow[] = hasNour
+      ? activePeriod.employees
+      : [
+          {
+            name: "Nour",
+            isDR: false,
+            isSelfCalculated: true,
+            note: "Self-calc (~6h/day, 5d/wk)",
+            totalWT: 0,
+            displayWT: 0,
+            totalOT: 0,
+            rate: 0,
+            baseComp: 0,
+            bonus: 0,
+            totalComp: 0,
+            isLeader: true,
+            isExcludedFromBonus: false
+          },
+          ...activePeriod.employees
+        ];
+
+    let activeLeadersCount = 0;
     let eligibleDispatchers = 0;
 
-    const baseList = activePeriod.employees.map((e) => {
+    const baseList = sourceEmployees.map((e) => {
       const lower = e.name.toLowerCase();
       const isLeader = leadersSet.has(lower);
       const isExcluded = excludedSet.has(lower);
-      if (!isLeader && !e.isDR && !isExcluded) eligibleDispatchers++;
+      if (!e.isDR && !isExcluded) {
+        if (isLeader) activeLeadersCount++;
+        else eligibleDispatchers++;
+      }
       return { ...e, isLeader, isExcludedFromBonus: isExcluded };
     });
 
-    const totalShares = totalEgpPool > 0 ? leadersSet.size * 2 + eligibleDispatchers : 0;
+    const totalShares = totalEgpPool > 0 ? activeLeadersCount * 2 + eligibleDispatchers : 0;
     const perShare = totalShares > 0 ? totalEgpPool / totalShares : 0;
 
     let grandBase = 0;
@@ -119,8 +167,10 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
     setFetchingFx(true);
     setError(null);
     try {
-      const res = await callPortalApi<{ rate: number }>("exchangeRate", {}, { token });
+      const res = await callPortalApi<{ rate: number; source?: string }>("exchangeRate", {}, { token });
       if (res.data?.rate) {
+        setLiveFxRate(res.data.rate);
+        setFxSource(res.data.source || "live");
         setUsdToEgp(res.data.rate);
       }
     } catch (err) {
@@ -226,14 +276,20 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
             <KpiCard
               label="Total Payroll Payout"
               value={formatEgp(preview.totals.totalComp)}
-              sublabel={`${activePeriod.employees.length} staff rows`}
+              sublabel={`${preview.rows.length} staff rows`}
               icon={<Coins className="h-4 w-4" />}
               accent
             />
             <KpiCard
               label="Exchange Rate"
-              value={`E£${usdToEgp.toFixed(2)}`}
-              sublabel={activePeriod.committedAt ? `Last committed: ${activePeriod.committedAt.slice(0, 10)}` : "Preview mode"}
+              value={usdToEgp > 0 ? `E£${usdToEgp.toFixed(2)}` : "Loading..."}
+              sublabel={
+                activePeriod.committedAt
+                  ? `Committed ${activePeriod.committedAt.slice(0, 10)}`
+                  : liveFxRate
+                  ? `Live FX (${fxSource || "USD/EGP"})`
+                  : "Fetching live USD/EGP"
+              }
             />
           </div>
 
@@ -258,9 +314,14 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="space-y-1.5">
-                <label htmlFor="dp-bonus-usd" className="block text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-                  Bonus Pool (USD)
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="dp-bonus-usd" className="block text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                    Bonus Pool (USD)
+                  </label>
+                  {activePeriod.bonusSource === "daily_balance_bonus_sheet" && (
+                    <StatusBadge tone="emerald">From Bonus Sheet</StatusBadge>
+                  )}
+                </div>
                 <input
                   id="dp-bonus-usd"
                   type="number"
@@ -334,7 +395,11 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
                   {preview.rows.map((emp) => (
                     <tr key={emp.name} className="hover:bg-[#D4AF37]/[0.04]">
                       <td className="px-4 py-2.5 font-sans font-semibold text-[var(--ink-primary)]">
-                        {emp.name} {emp.isDR && <StatusBadge tone="blue">DR</StatusBadge>}
+                        <div className="inline-flex flex-wrap items-center gap-1.5">
+                          <span>{emp.name}</span>
+                          {emp.isDR && <StatusBadge tone="blue">DR</StatusBadge>}
+                          {emp.isSelfCalculated && <StatusBadge tone="gold">Self-Calc · 6h/d</StatusBadge>}
+                        </div>
                       </td>
                       <td className="px-3 py-2.5 text-center font-sans">
                         <input
@@ -356,10 +421,16 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
                           className="h-4 w-4 accent-rose-500"
                         />
                       </td>
-                      <td className="px-3 py-2.5 text-right">{emp.displayWT.toFixed(1)}</td>
-                      <td className="px-3 py-2.5 text-right">{emp.totalOT.toFixed(1)}</td>
-                      <td className="px-3 py-2.5 text-right">{formatEgp(emp.rate)}</td>
-                      <td className="px-3 py-2.5 text-right">{formatEgp(emp.baseComp)}</td>
+                      <td className="px-3 py-2.5 text-right text-[var(--ink-primary)]">
+                        {emp.isSelfCalculated ? (
+                          <span className="font-sans text-[11px] text-[var(--ink-muted)]">~6h/d (5d/wk)</span>
+                        ) : (
+                          emp.displayWT.toFixed(1)
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 text-right">{emp.isSelfCalculated ? "—" : emp.totalOT.toFixed(1)}</td>
+                      <td className="px-3 py-2.5 text-right">{emp.isSelfCalculated ? "—" : formatEgp(emp.rate)}</td>
+                      <td className="px-3 py-2.5 text-right">{emp.isSelfCalculated ? "—" : formatEgp(emp.baseComp)}</td>
                       <td className="px-3 py-2.5 text-right text-emerald-600 dark:text-emerald-400">
                         {formatEgp(emp.bonus)}
                       </td>
@@ -369,6 +440,23 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
                     </tr>
                   ))}
                 </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-[var(--border-subtle)] bg-[var(--surface-inset)] font-mono text-xs font-bold tabular-nums">
+                    <td className="px-4 py-3 font-sans text-[var(--ink-primary)]" colSpan={3}>
+                      GRAND TOTAL
+                    </td>
+                    <td className="px-3 py-3 text-right">{preview.totals.totalWT.toFixed(1)}</td>
+                    <td className="px-3 py-3 text-right">{preview.totals.totalOT.toFixed(1)}</td>
+                    <td className="px-3 py-3 text-right">—</td>
+                    <td className="px-3 py-3 text-right">{formatEgp(preview.totals.baseComp)}</td>
+                    <td className="px-3 py-3 text-right text-emerald-600 dark:text-emerald-400">
+                      {formatEgp(preview.totals.bonus)}
+                    </td>
+                    <td className="px-4 py-3 text-right text-[#856814] dark:text-[#F0DC82]">
+                      {formatEgp(preview.totals.totalComp)}
+                    </td>
+                  </tr>
+                </tfoot>
               </table>
             </div>
           </div>

@@ -26,7 +26,13 @@ function _buildDailyMonthRecord(config, monthKey, preloadedParsedByKey, indexEnt
         drivers: parsed.drivers,
         rows: parsed.rows,
         driverSummaries: parsed.driverSummaries,
-        totals: parsed.totals
+        totals: parsed.totals,
+        bonusSummary: parsed.bonusSummary || {
+          bonusUsdPool: 0,
+          grandTotalCredit: 0,
+          qualifiedEntriesCount: 0,
+          hasBonusSheet: false
+        }
       };
       return {
         month_key: targetMeta.monthKey,
@@ -196,6 +202,28 @@ function _buildDriverPayslipsInMemory_(weekData, monthPayloadMap, config) {
   return out;
 }
 
+function _collectBonusByMonthKey_(config, monthKeys, monthPayloadMap) {
+  var bonusByMonthKey = {};
+  for (var i = 0; i < (monthKeys || []).length; i++) {
+    var mk = monthKeys[i];
+    if (!mk || bonusByMonthKey[mk]) continue;
+    var cachedPayload = monthPayloadMap && monthPayloadMap[mk];
+    if (cachedPayload && cachedPayload.bonusSummary) {
+      bonusByMonthKey[mk] = cachedPayload.bonusSummary;
+      continue;
+    }
+    try {
+      var mDoc = getDailyBalanceMonthData(config, mk, { forceRefresh: false, skipIndexSync: true }).data;
+      if (mDoc && mDoc.bonusSummary) {
+        bonusByMonthKey[mk] = mDoc.bonusSummary;
+      }
+    } catch (e) {
+      // Optional month sheet
+    }
+  }
+  return bonusByMonthKey;
+}
+
 /**
  * Builds the incremental sync payload (or batched historical backfill payload) without external HTTP calls.
  */
@@ -223,7 +251,9 @@ function syncPortalToSupabase(config, options) {
     var dispLimit = Math.max(1, Math.min(12, Number(opts.limit || 6)));
     var effSlice = allMonthKeys.slice(dispOffset, dispOffset + dispLimit);
     var wtData = config.workingTimeSpreadsheetId ? readWorkingTimeSpreadsheetOnce_(config, warnings) : null;
-    var dispatchPayrolls = dispOffset === 0 ? buildDispatchPayrollRecords(config, warnings, wtData) : [];
+    var wtBonusKeys = wtData ? Object.keys(wtData.tabsByMonth || {}) : [];
+    var dispatchBonusMap = dispOffset === 0 ? _collectBonusByMonthKey_(config, wtBonusKeys, {}) : {};
+    var dispatchPayrolls = dispOffset === 0 ? buildDispatchPayrollRecords(config, warnings, wtData, dispatchBonusMap) : [];
     var perfSnap = computeRollingPerformanceKpis(rollupRowsAll, 6);
     var effAll = buildDispatchEfficiencyRecords(config, effSlice, null, warnings, wtData);
     return {
@@ -256,6 +286,7 @@ function syncPortalToSupabase(config, options) {
     var dailyBatch = [];
     var dailyPayloadMap = {};
     var effBatch = [];
+    var dispatchPayrollBatch = [];
     var weeklyBatch = [];
     var driverPayslipBatch = [];
 
@@ -272,7 +303,25 @@ function syncPortalToSupabase(config, options) {
     }
 
     if (opts.backfillKind === "daily" && slice.length > 0) {
-      effBatch = buildDispatchEfficiencyRecords(config, slice, dailyPayloadMap, warnings);
+      var wtAllForDaily = config.workingTimeSpreadsheetId ? readWorkingTimeSpreadsheetOnce_(config, warnings) : null;
+      effBatch = buildDispatchEfficiencyRecords(config, slice, dailyPayloadMap, warnings, wtAllForDaily);
+      if (wtAllForDaily && wtAllForDaily.tabs && wtAllForDaily.tabs.length > 0) {
+        var sliceSet = {};
+        for (var sIdx = 0; sIdx < slice.length; sIdx++) sliceSet[slice[sIdx]] = true;
+        var filteredTabs = wtAllForDaily.tabs.filter(function (t) {
+          var tMk = _normalizeSheetMonthKey(t.sheetName);
+          return Boolean(tMk && sliceSet[tMk]);
+        });
+        if (filteredTabs.length > 0) {
+          var bonusForSlice = _collectBonusByMonthKey_(config, slice, dailyPayloadMap);
+          dispatchPayrollBatch = buildDispatchPayrollRecords(
+            config,
+            warnings,
+            { fileUpdated: wtAllForDaily.fileUpdated, tabs: filteredTabs, tabsByMonth: wtAllForDaily.tabsByMonth },
+            bonusForSlice
+          );
+        }
+      }
     }
 
     return {
@@ -280,6 +329,7 @@ function syncPortalToSupabase(config, options) {
         action: "ingest",
         dailyMonths: dailyBatch,
         dispatchEfficiency: effBatch,
+        dispatchPayrolls: dispatchPayrollBatch,
         weeklyPayrolls: weeklyBatch,
         driverPayslips: driverPayslipBatch
       },
@@ -289,6 +339,7 @@ function syncPortalToSupabase(config, options) {
         processed: slice.length,
         total: targetKeys.length,
         hasMore: offset + slice.length < targetKeys.length,
+        dispatchPayrollCount: dispatchPayrollBatch.length,
         driverPayslips: driverPayslipBatch.length,
         warnings: warnings
       }
@@ -326,8 +377,20 @@ function syncPortalToSupabase(config, options) {
   var wtBundle = config.workingTimeSpreadsheetId
     ? readWorkingTimeSpreadsheetOnce_(config, warnings, forceRebuild ? {} : { maxRecentTabs: 2 })
     : null;
+  var bonusLookupKeys = effTargetMonths.slice();
+  if (wtBundle && wtBundle.tabsByMonth) {
+    var wtTabKeys = Object.keys(wtBundle.tabsByMonth);
+    for (var wkTabIdx = 0; wkTabIdx < wtTabKeys.length; wkTabIdx++) {
+      if (bonusLookupKeys.indexOf(wtTabKeys[wkTabIdx]) === -1) {
+        bonusLookupKeys.push(wtTabKeys[wkTabIdx]);
+      }
+    }
+  }
+  var bonusByMonth = _collectBonusByMonthKey_(config, bonusLookupKeys, monthPayloadMap);
   var dispatchEffRecords = buildDispatchEfficiencyRecords(config, effTargetMonths, monthPayloadMap, warnings, wtBundle);
-  var dispatchPayRecords = config.workingTimeSpreadsheetId ? buildDispatchPayrollRecords(config, warnings, wtBundle) : [];
+  var dispatchPayRecords = config.workingTimeSpreadsheetId
+    ? buildDispatchPayrollRecords(config, warnings, wtBundle, bonusByMonth)
+    : [];
 
   var weeklyRecords = [];
   var driverPayslips = [];

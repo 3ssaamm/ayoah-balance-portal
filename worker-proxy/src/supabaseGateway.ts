@@ -961,24 +961,31 @@ export async function handleSupabaseAction(
         corsHeaders
       );
     }
-    try {
-      const fxRes = await fetchImpl("https://api.exchangerate-api.com/v4/latest/USD", { method: "GET" });
-      if (!fxRes.ok) throw new Error(`HTTP ${fxRes.status}`);
-      const fxJson = (await fxRes.json()) as { rates?: { EGP?: number } };
-      const rate = Number(fxJson?.rates?.EGP || 0);
-      if (!rate) throw new Error("Missing EGP rate");
-      return jsonReply(
-        200,
-        gatewayEnvelope(true, { rate: roundToTwo(rate), source: "exchangerate-api", fetchedAt: new Date().toISOString() }, undefined),
-        corsHeaders
-      );
-    } catch {
-      return jsonReply(
-        200,
-        gatewayEnvelope(false, undefined, { code: "FX_UNAVAILABLE", message: "Could not fetch live USD/EGP rate. Enter manually." }),
-        corsHeaders
-      );
+    const endpoints = [
+      { url: "https://api.exchangerate-api.com/v4/latest/USD", source: "exchangerate-api" },
+      { url: "https://open.er-api.com/v6/latest/USD", source: "open.er-api" }
+    ];
+    for (const ep of endpoints) {
+      try {
+        const fxRes = await fetchImpl(ep.url, { method: "GET" });
+        if (!fxRes.ok) continue;
+        const fxJson = (await fxRes.json()) as { rates?: { EGP?: number } };
+        const rate = Number(fxJson?.rates?.EGP || 0);
+        if (!rate) continue;
+        return jsonReply(
+          200,
+          gatewayEnvelope(true, { rate: roundToTwo(rate), source: ep.source, fetchedAt: new Date().toISOString() }, undefined),
+          corsHeaders
+        );
+      } catch {
+        // Try fallback provider
+      }
     }
+    return jsonReply(
+      200,
+      gatewayEnvelope(false, undefined, { code: "FX_UNAVAILABLE", message: "Could not fetch live USD/EGP rate. Enter manually." }),
+      corsHeaders
+    );
   }
 
   if (action === "commitDispatchPayroll") {

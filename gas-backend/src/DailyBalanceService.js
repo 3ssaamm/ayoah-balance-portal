@@ -50,6 +50,32 @@ function listDailyBalanceMonths(config, options) {
   return { data: months, cached: false, cacheKey: cacheKey };
 }
 
+function _readDailyBonusSummaryFromSs_(ssMonth) {
+  var fallback = {
+    bonusUsdPool: 0,
+    grandTotalCredit: 0,
+    qualifiedEntriesCount: 0,
+    hasBonusSheet: false
+  };
+  if (!ssMonth) return fallback;
+  try {
+    var sheets = ssMonth.getSheets();
+    var bonusSheet = null;
+    for (var i = 0; i < sheets.length; i++) {
+      if (sheets[i].getName().trim().toLowerCase() === "bonus") {
+        bonusSheet = sheets[i];
+        break;
+      }
+    }
+    if (!bonusSheet || bonusSheet.getLastRow() < 1) return fallback;
+    var cols = Math.min(3, Math.max(2, bonusSheet.getLastColumn()));
+    var grid = bonusSheet.getRange(1, 1, bonusSheet.getLastRow(), cols).getValues();
+    return parseDailyBonusSheetGrid(grid);
+  } catch (e) {
+    return fallback;
+  }
+}
+
 function getDailyBalanceMonthData(config, monthKey, options) {
   var force = Boolean(options && options.forceRefresh);
   var skipSync = Boolean(options && options.skipIndexSync);
@@ -84,6 +110,7 @@ function getDailyBalanceMonthData(config, monthKey, options) {
 
   var meta = _formatMonthMeta(target);
   var ssMonth = SpreadsheetApp.openById(target.fileId);
+  var bonusSummary = _readDailyBonusSummaryFromSs_(ssMonth);
   var summarySheet = _findSummarySheetInMonthlyFile(ssMonth);
   if (!summarySheet || summarySheet.getLastRow() < 2) {
     var emptyPayload = {
@@ -94,7 +121,8 @@ function getDailyBalanceMonthData(config, monthKey, options) {
       driverSummaries: [],
       totals: {
         grossFare: 0, hours: 0, trips: 0, cash: 0, tolls: 0, creditDebit: 0, balance: 0, fleetCommission: 0, anomalyCount: 0
-      }
+      },
+      bonusSummary: bonusSummary
     };
     return { data: emptyPayload, cached: false, cacheKey: cacheKey };
   }
@@ -112,7 +140,8 @@ function getDailyBalanceMonthData(config, monthKey, options) {
     drivers: drivers,
     rows: parsed.rows,
     driverSummaries: parsed.driverSummaries,
-    totals: parsed.totals
+    totals: parsed.totals,
+    bonusSummary: bonusSummary
   };
 
   if (cache) cachePutChunked(cache, cacheKey, result, 1800);
