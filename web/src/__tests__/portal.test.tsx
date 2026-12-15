@@ -82,11 +82,19 @@ describe("App — Demo Login & Ops Role Navigation", () => {
       expect(screen.getByText(/Fleet Executive Overview/i)).toBeInTheDocument();
     });
 
-    // Ops should see Daily Balances, Weekly Payroll, Loans & Promos, Dispatch Efficiency, but NOT Dispatch Payroll or System Health
+    // Ops should see Daily Balances, Weekly Payroll, and single Dispatch tab, but NOT Loans & Promos sidebar tab or System Health
     expect(screen.getAllByText(/Weekly Payroll/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Dispatch Efficiency/i).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/Dispatch Payroll/i)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/^Dispatch$/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Loans & Promos/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Dispatch Efficiency/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/System Health/i)).not.toBeInTheDocument();
+
+    // Clicking Dispatch as ops goes directly to Dispatch Efficiency without showing Payroll & Bonus tab
+    fireEvent.click(screen.getAllByText(/^Dispatch$/i)[0]);
+    await waitFor(() => {
+      expect(screen.getByText(/Driver Leverage Ratio/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Payroll & Bonus/i)).not.toBeInTheDocument();
   });
 
   it("scopes driver logins strictly to My Weekly Payslips", async () => {
@@ -99,10 +107,10 @@ describe("App — Demo Login & Ops Role Navigation", () => {
       expect(screen.getByText(/My Weekly Payslips/i)).toBeInTheDocument();
     });
     expect(screen.queryByText(/Fleet Overview/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Dispatch Payroll/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Dispatch$/i)).not.toBeInTheDocument();
   });
 
-  it("verifies clickable Weekly Payroll card, day-grouped Daily Balances, info popovers, read-only Dispatch Payroll, clean Payroll picker, and Invite tracker", async () => {
+  it("verifies clickable Weekly Payroll card with embedded Loans & Promos tab, single Dispatch tab with Efficiency toggle, and Invite tracker", async () => {
     render(<App />);
     fireEvent.change(screen.getByLabelText(/Work Email/i), { target: { value: "owner@ayoah-sandbox.local" } });
     fireEvent.change(screen.getByLabelText(/Password/i), { target: { value: "pass123" } });
@@ -112,18 +120,24 @@ describe("App — Demo Login & Ops Role Navigation", () => {
       expect(screen.getByText(/Fleet Executive Overview/i)).toBeInTheDocument();
     });
 
-    // #1: Clicking Latest Weekly Payroll snapshot navigates directly to Weekly Payroll
+    // Clicking Latest Weekly Payroll snapshot navigates directly to Weekly Payroll
     fireEvent.click(screen.getByText(/View Weekly Payroll/i));
     await waitFor(() => {
       expect(screen.getByText(/Weekly Payroll & Payslips/i)).toBeInTheDocument();
     });
 
-    // #8: Clean human-readable week date range & Month/Week picker
+    // Clean human-readable week date range & Month/Week picker
     expect(screen.getByLabelText(/Select Payroll Month/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Select Payroll Week/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Nov 30 – Dec 6, 2026/i).length).toBeGreaterThan(0);
 
-    // #2, #3, #4: Daily Balances groups by weekday + date, removes Flags & Anomalies Only
+    // Embedded Loans & Promos tab inside Weekly Payroll
+    fireEvent.click(screen.getByRole("button", { name: /Loans & Promos/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Master DB: Loans & Promos/i)).toBeInTheDocument();
+    });
+
+    // Daily Balances groups by weekday + date, no Flags & no Anomalies Only
     fireEvent.click(screen.getAllByText(/Daily Balances/i)[0]);
     await waitFor(() => {
       expect(screen.getByText(/Monthly Daily Balances/i)).toBeInTheDocument();
@@ -132,17 +146,8 @@ describe("App — Demo Login & Ops Role Navigation", () => {
     expect(screen.queryByText(/Anomalies Only/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: /Flags/i })).not.toBeInTheDocument();
 
-    // #5, #6: Dispatch Efficiency removes Overtime Simulator & shows (i) metric info tooltips
-    fireEvent.click(screen.getAllByText(/Dispatch Efficiency/i)[0]);
-    await waitFor(() => {
-      expect(screen.getByText(/Driver Leverage Ratio/i)).toBeInTheDocument();
-    });
-    expect(screen.queryByText(/Interactive Overtime \/ Adjustment Simulator/i)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Explain Driver Leverage Ratio/i }));
-    expect(screen.getByText(/Total Driver Road Hours ÷ Total Dispatch Hours/i)).toBeInTheDocument();
-
-    // #7: Dispatch Payroll has NO Commit Payroll & Sync Sheet button and calculates live EGP bonus pool
-    fireEvent.click(screen.getAllByText(/Dispatch Payroll/i)[0]);
+    // Single Dispatch nav opens Payroll & Bonus by default with no Commit button
+    fireEvent.click(screen.getAllByText(/^Dispatch$/i)[0]);
     await waitFor(() => {
       expect(screen.getByText(/Dispatcher Payroll & EGP Bonus Calculator/i)).toBeInTheDocument();
     });
@@ -151,7 +156,16 @@ describe("App — Demo Login & Ops Role Navigation", () => {
     fireEvent.change(usdInput, { target: { value: "400" } });
     expect(screen.getAllByText(/E£20,000\.00/i).length).toBeGreaterThan(0);
 
-    // #9: System Health shows Send Invite form (no temp password) & Sent Invitations table
+    // Switch to Efficiency inside Dispatch tab -> no Overtime Simulator & renders (i) info tooltip
+    fireEvent.click(screen.getByRole("button", { name: /^Efficiency$/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Driver Leverage Ratio/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Interactive Overtime \/ Adjustment Simulator/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Explain Driver Leverage Ratio/i }));
+    expect(screen.getByText(/Total Driver Road Hours ÷ Total Dispatch Hours/i)).toBeInTheDocument();
+
+    // System Health shows Send Invite form (no temp password) & Sent Invitations table
     fireEvent.click(screen.getAllByText(/System Health/i)[0]);
     await waitFor(() => {
       expect(screen.getByText(/Sent Invitations/i)).toBeInTheDocument();

@@ -5,10 +5,8 @@ import {
   AlertCircle,
   CalendarDays,
   Coins,
-  CreditCard,
   FileSpreadsheet,
   FileText,
-  Gauge,
   KeyRound,
   LayoutDashboard,
   LogOut,
@@ -38,9 +36,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/", label: "Fleet Overview", shortLabel: "Overview", icon: <LayoutDashboard className="h-4 w-4" />, roles: ["owner", "admin", "ops", "dispatcher"] },
   { to: "/daily-balances", label: "Daily Balances", shortLabel: "Daily", icon: <CalendarDays className="h-4 w-4" />, roles: ["owner", "admin", "ops", "dispatcher"] },
   { to: "/payroll", label: "Weekly Payroll", shortLabel: "Payroll", icon: <FileSpreadsheet className="h-4 w-4" />, roles: ["owner", "admin", "ops"] },
-  { to: "/ledgers", label: "Loans & Promos", shortLabel: "Ledgers", icon: <CreditCard className="h-4 w-4" />, roles: ["owner", "admin", "ops"] },
-  { to: "/dispatch-efficiency", label: "Dispatch Efficiency", shortLabel: "Efficiency", icon: <Gauge className="h-4 w-4" />, roles: ["owner", "admin", "ops", "dispatcher"] },
-  { to: "/dispatch-payroll", label: "Dispatch Payroll", shortLabel: "Disp Pay", icon: <Coins className="h-4 w-4" />, roles: ["owner", "admin"] },
+  { to: "/dispatch", label: "Dispatch", shortLabel: "Dispatch", icon: <Coins className="h-4 w-4" />, roles: ["owner", "admin", "ops", "dispatcher"] },
   { to: "/my-payslips", label: "My Payslips", shortLabel: "Payslips", icon: <FileText className="h-4 w-4" />, roles: ["driver"] },
   { to: "/system", label: "System Health", shortLabel: "System", icon: <Activity className="h-4 w-4" />, roles: ["owner", "admin"] }
 ];

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, FileText } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
+import { ChevronLeft, ChevronRight, CreditCard, FileText } from "lucide-react";
 import type { AdvanceRow, DriverPayslipDetail, WeeklyPayrollMeta, WeeklyPayrollResponse, WeeklySettingsRow } from "@shared/types/api";
 import { callPortalApi } from "../api/client";
 import { useAuth } from "../context/AuthContext";
@@ -9,12 +10,21 @@ import { PageSkeleton } from "../components/ui/Skeleton";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { PrintablePayslipModal } from "../components/payroll/PrintablePayslipModal";
+import { LedgersPage } from "./LedgersPage";
 import { extractWeekSortDate, formatCurrency, formatPercent, formatWeekDisplayLabel, getWeekMonthBucket } from "../utils/format";
+
+type PayrollSubTab = "settings" | "advances" | "ledgers";
 
 export function PayrollPage({ refreshKey }: { refreshKey: number }) {
   const { token } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [selectedWeek, setSelectedWeek] = useState<string>("");
-  const [tab, setTab] = useState<"settings" | "advances">("settings");
+  const rawTab = searchParams.get("tab");
+  const tab: PayrollSubTab =
+    rawTab === "advances" ? "advances" : rawTab === "ledgers" ? "ledgers" : "settings";
+  const setTab = (next: PayrollSubTab) => {
+    setSearchParams(next === "settings" ? {} : { tab: next }, { replace: true });
+  };
   const [data, setData] = useState<WeeklyPayrollResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -266,73 +276,75 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-1">
-            {monthGroups.length > 1 && (
-              <select
-                aria-label="Select Payroll Month"
-                value={activeMonthBucket}
-                onChange={(e) => {
-                  const chosenGroup = monthGroups.find((g) => g.monthKey === e.target.value);
-                  if (chosenGroup?.weeks[0]) {
-                    setSelectedWeek(chosenGroup.weeks[0].weekKey);
-                  }
+          {tab !== "ledgers" && (
+            <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-1">
+              {monthGroups.length > 1 && (
+                <select
+                  aria-label="Select Payroll Month"
+                  value={activeMonthBucket}
+                  onChange={(e) => {
+                    const chosenGroup = monthGroups.find((g) => g.monthKey === e.target.value);
+                    if (chosenGroup?.weeks[0]) {
+                      setSelectedWeek(chosenGroup.weeks[0].weekKey);
+                    }
+                  }}
+                  className="rounded-lg bg-[var(--surface-inset)] px-2.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)] min-h-[36px] border border-[var(--border-subtle)]"
+                >
+                  {monthGroups.map((g) => (
+                    <option key={g.monthKey} value={g.monthKey}>
+                      {g.monthLabel}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              <button
+                type="button"
+                aria-label="Previous Payroll Week"
+                disabled={!canGoOlder}
+                onClick={() => {
+                  if (canGoOlder) setSelectedWeek(sortedWeeks[activeWeekIndex + 1].weekKey);
                 }}
-                className="rounded-lg bg-[var(--surface-inset)] px-2.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)] min-h-[36px] border border-[var(--border-subtle)]"
+                title="Older week"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--ink-primary)] hover:border-[#D4AF37]/60 disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                {monthGroups.map((g) => (
-                  <option key={g.monthKey} value={g.monthKey}>
-                    {g.monthLabel}
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+
+              <select
+                aria-label="Select Payroll Week"
+                value={activeWeekKey}
+                onChange={(e) => setSelectedWeek(e.target.value)}
+                className="rounded-lg bg-transparent px-2.5 py-1.5 text-xs sm:text-sm font-semibold text-[var(--ink-primary)] min-h-[36px]"
+              >
+                {weeksInSelectedMonth.map((w) => (
+                  <option key={w.weekKey} value={w.weekKey}>
+                    {formatWeekDisplayLabel(w)}
                   </option>
                 ))}
               </select>
-            )}
 
-            <button
-              type="button"
-              aria-label="Previous Payroll Week"
-              disabled={!canGoOlder}
-              onClick={() => {
-                if (canGoOlder) setSelectedWeek(sortedWeeks[activeWeekIndex + 1].weekKey);
-              }}
-              title="Older week"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--ink-primary)] hover:border-[#D4AF37]/60 disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
+              <button
+                type="button"
+                aria-label="Next Payroll Week"
+                disabled={!canGoNewer}
+                onClick={() => {
+                  if (canGoNewer) setSelectedWeek(sortedWeeks[activeWeekIndex - 1].weekKey);
+                }}
+                title="Newer week"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--ink-primary)] hover:border-[#D4AF37]/60 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          )}
 
-            <select
-              aria-label="Select Payroll Week"
-              value={activeWeekKey}
-              onChange={(e) => setSelectedWeek(e.target.value)}
-              className="rounded-lg bg-transparent px-2.5 py-1.5 text-xs sm:text-sm font-semibold text-[var(--ink-primary)] min-h-[36px]"
-            >
-              {weeksInSelectedMonth.map((w) => (
-                <option key={w.weekKey} value={w.weekKey}>
-                  {formatWeekDisplayLabel(w)}
-                </option>
-              ))}
-            </select>
-
-            <button
-              type="button"
-              aria-label="Next Payroll Week"
-              disabled={!canGoNewer}
-              onClick={() => {
-                if (canGoNewer) setSelectedWeek(sortedWeeks[activeWeekIndex - 1].weekKey);
-              }}
-              title="Newer week"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--ink-primary)] hover:border-[#D4AF37]/60 disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-
-          <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-0.5">
+          <div className="inline-flex flex-wrap rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-0.5">
             <button
               type="button"
               onClick={() => setTab("settings")}
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold min-h-[36px] transition-colors ${
-                tab === "settings" ? "bg-[#D4AF37] text-[#2C333B]" : "text-[var(--ink-muted)]"
+                tab === "settings" ? "bg-[#D4AF37] text-[#2C333B]" : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
               }`}
             >
               Payroll Audit ({data.settingsRows.length})
@@ -341,10 +353,20 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
               type="button"
               onClick={() => setTab("advances")}
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold min-h-[36px] transition-colors ${
-                tab === "advances" ? "bg-[#D4AF37] text-[#2C333B]" : "text-[var(--ink-muted)]"
+                tab === "advances" ? "bg-[#D4AF37] text-[#2C333B]" : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
               }`}
             >
               Advances ({data.advances.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("ledgers")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold min-h-[36px] transition-colors ${
+                tab === "ledgers" ? "bg-[#D4AF37] text-[#2C333B]" : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              }`}
+            >
+              <CreditCard className="h-3.5 w-3.5" />
+              Loans &amp; Promos
             </button>
           </div>
         </div>
@@ -352,51 +374,57 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
 
       {error && <ErrorBanner message={error} onRetry={() => load(selectedWeek || undefined)} />}
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiCard label="Total Driver Payout" value={formatCurrency(t.driverBalance)} sublabel={`${data.settingsRows.length} drivers`} accent />
-        <KpiCard label="Company Fee" value={formatCurrency(t.companyFee)} sublabel={`Weighted rate ${formatPercent(t.weightedRate, 1)}`} accent />
-        <KpiCard label="Loan Deductions" value={formatCurrency(t.loanDeduction)} sublabel={`${t.overrideCount} manual rate override(s)`} />
-        <KpiCard label="Advances + 3% Fee" value={formatCurrency(data.advancesTotals.totalDeduction)} sublabel={`Fee: ${formatCurrency(data.advancesTotals.fee)}`} />
-      </div>
-
-      {tab === "settings" ? (
-        <DataTable
-          title={`Weekly Settings Audit — ${activeWeekDisplay}`}
-          subtitle="Click any driver row or 'View' to open their printable PDF payslip"
-          rows={data.settingsRows}
-          columns={settingsColumns}
-          rowKey={(r) => r.driverName}
-          onRowClick={(r) => openPayslip(r.driverName)}
-          searchPlaceholder="Search driver..."
-          searchFilter={(r, q) => r.driverName.toLowerCase().includes(q)}
-          csvFilename={`ayoah-payroll-${data.week.weekKey}.csv`}
-          footerRow={
-            <tr className="font-mono text-xs tabular-nums">
-              <td className="px-3.5 py-3 font-sans font-bold">Total</td>
-              <td className="px-3.5 py-3 text-right">{formatCurrency(t.grossFare)}</td>
-              <td className="px-3.5 py-3 text-right">{formatCurrency(t.tolls)}</td>
-              <td className="px-3.5 py-3 text-right">{formatCurrency(t.priceNoToll)}</td>
-              <td className="px-3.5 py-3 text-center">{formatPercent(t.weightedRate, 2)}</td>
-              <td className="px-3.5 py-3 text-right">{formatCurrency(t.driverTotal)}</td>
-              <td className="px-3.5 py-3 text-right">{formatCurrency(t.cashCollected)}</td>
-              <td className="px-3.5 py-3 text-right">{formatCurrency(t.creditsDebits)}</td>
-              <td className="px-3.5 py-3 text-right">{formatCurrency(t.refundsAdditions)}</td>
-              <td className="px-3.5 py-3 text-right">{formatCurrency(t.loanDeduction)}</td>
-              <td className="px-3.5 py-3 text-right text-emerald-600 dark:text-emerald-400 font-bold">{formatCurrency(t.driverBalance)}</td>
-              <td className="px-3.5 py-3 text-right">{formatCurrency(t.companyFee)}</td>
-              <td className="px-3.5 py-3" colSpan={2} />
-            </tr>
-          }
-        />
+      {tab === "ledgers" ? (
+        <LedgersPage refreshKey={refreshKey} embedded />
       ) : (
-        <DataTable
-          title={`Advances Register — ${activeWeekDisplay}`}
-          subtitle="Native 3% advance fee formula applied"
-          rows={data.advances}
-          columns={advanceColumns}
-          rowKey={(r, i) => `${r.driverName}_${i}`}
-          csvFilename={`ayoah-advances-${data.week.weekKey}.csv`}
-        />
+        <>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <KpiCard label="Total Driver Payout" value={formatCurrency(t.driverBalance)} sublabel={`${data.settingsRows.length} drivers`} accent />
+            <KpiCard label="Company Fee" value={formatCurrency(t.companyFee)} sublabel={`Weighted rate ${formatPercent(t.weightedRate, 1)}`} accent />
+            <KpiCard label="Loan Deductions" value={formatCurrency(t.loanDeduction)} sublabel={`${t.overrideCount} manual rate override(s)`} />
+            <KpiCard label="Advances + 3% Fee" value={formatCurrency(data.advancesTotals.totalDeduction)} sublabel={`Fee: ${formatCurrency(data.advancesTotals.fee)}`} />
+          </div>
+
+          {tab === "settings" ? (
+            <DataTable
+              title={`Weekly Settings Audit — ${activeWeekDisplay}`}
+              subtitle="Click any driver row or 'View' to open their printable PDF payslip"
+              rows={data.settingsRows}
+              columns={settingsColumns}
+              rowKey={(r) => r.driverName}
+              onRowClick={(r) => openPayslip(r.driverName)}
+              searchPlaceholder="Search driver..."
+              searchFilter={(r, q) => r.driverName.toLowerCase().includes(q)}
+              csvFilename={`ayoah-payroll-${data.week.weekKey}.csv`}
+              footerRow={
+                <tr className="font-mono text-xs tabular-nums">
+                  <td className="px-3.5 py-3 font-sans font-bold">Total</td>
+                  <td className="px-3.5 py-3 text-right">{formatCurrency(t.grossFare)}</td>
+                  <td className="px-3.5 py-3 text-right">{formatCurrency(t.tolls)}</td>
+                  <td className="px-3.5 py-3 text-right">{formatCurrency(t.priceNoToll)}</td>
+                  <td className="px-3.5 py-3 text-center">{formatPercent(t.weightedRate, 2)}</td>
+                  <td className="px-3.5 py-3 text-right">{formatCurrency(t.driverTotal)}</td>
+                  <td className="px-3.5 py-3 text-right">{formatCurrency(t.cashCollected)}</td>
+                  <td className="px-3.5 py-3 text-right">{formatCurrency(t.creditsDebits)}</td>
+                  <td className="px-3.5 py-3 text-right">{formatCurrency(t.refundsAdditions)}</td>
+                  <td className="px-3.5 py-3 text-right">{formatCurrency(t.loanDeduction)}</td>
+                  <td className="px-3.5 py-3 text-right text-emerald-600 dark:text-emerald-400 font-bold">{formatCurrency(t.driverBalance)}</td>
+                  <td className="px-3.5 py-3 text-right">{formatCurrency(t.companyFee)}</td>
+                  <td className="px-3.5 py-3" colSpan={2} />
+                </tr>
+              }
+            />
+          ) : (
+            <DataTable
+              title={`Advances Register — ${activeWeekDisplay}`}
+              subtitle="Native 3% advance fee formula applied"
+              rows={data.advances}
+              columns={advanceColumns}
+              rowKey={(r, i) => `${r.driverName}_${i}`}
+              csvFilename={`ayoah-advances-${data.week.weekKey}.csv`}
+            />
+          )}
+        </>
       )}
 
       <PrintablePayslipModal

@@ -10,7 +10,7 @@ import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { formatCurrency, formatIsoShort, formatPercent } from "../utils/format";
 
-export function LedgersPage({ refreshKey }: { refreshKey: number }) {
+export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: number; embedded?: boolean }) {
   const { token } = useAuth();
   const [tab, setTab] = useState<"loans" | "promos">("loans");
   const [loanFilter, setLoanFilter] = useState<"all" | "active" | "paid_off">("all");
@@ -155,11 +155,17 @@ export function LedgersPage({ refreshKey }: { refreshKey: number }) {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--ink-primary)]">
-            Master DB: Loans & Promos
-          </h1>
+          {embedded ? (
+            <h2 className="text-lg font-bold tracking-tight text-[var(--ink-primary)]">
+              Master DB: Loans &amp; Promos
+            </h2>
+          ) : (
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--ink-primary)]">
+              Master DB: Loans &amp; Promos
+            </h1>
+          )}
           <p className="text-xs sm:text-sm text-[var(--ink-muted)] mt-0.5">
-            Pillar B · Reference Saturday {formatIsoShort(data.refSaturday)} · 2-Monday & buffer rules evaluated live.
+            Pillar B · Reference Saturday {formatIsoShort(data.refSaturday)} · 2-Monday &amp; buffer rules evaluated live.
           </p>
         </div>
 

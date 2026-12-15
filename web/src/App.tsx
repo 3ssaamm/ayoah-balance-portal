@@ -9,10 +9,8 @@ import { LoginPage } from "./pages/LoginPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { DailyBalancesPage } from "./pages/DailyBalancesPage";
 import { PayrollPage } from "./pages/PayrollPage";
-import { LedgersPage } from "./pages/LedgersPage";
 import { SystemHealthPage } from "./pages/SystemHealthPage";
-import { DispatchEfficiencyPage } from "./pages/DispatchEfficiencyPage";
-import { DispatchPayrollPage } from "./pages/DispatchPayrollPage";
+import { DispatchPage } from "./pages/DispatchPage";
 import { MyPayslipsPage } from "./pages/MyPayslipsPage";
 import { SharedPayslipViewPage } from "./pages/SharedPayslipViewPage";
 import { AcceptInvitePage } from "./pages/AcceptInvitePage";
@@ -125,27 +123,23 @@ function AuthenticatedPortal({
         />
         <Route
           path="/ledgers"
+          element={<Navigate to="/payroll?tab=ledgers" replace />}
+        />
+        <Route
+          path="/dispatch"
           element={
-            <RoleGate allowed={["owner", "admin", "ops"]}>
-              <LedgersPage refreshKey={refreshKey} />
+            <RoleGate allowed={["owner", "admin", "ops", "dispatcher"]}>
+              <DispatchPage refreshKey={refreshKey} />
             </RoleGate>
           }
         />
         <Route
           path="/dispatch-efficiency"
-          element={
-            <RoleGate allowed={["owner", "admin", "ops", "dispatcher"]}>
-              <DispatchEfficiencyPage refreshKey={refreshKey} />
-            </RoleGate>
-          }
+          element={<Navigate to="/dispatch?tab=efficiency" replace />}
         />
         <Route
           path="/dispatch-payroll"
-          element={
-            <RoleGate allowed={["owner", "admin"]}>
-              <DispatchPayrollPage refreshKey={refreshKey} />
-            </RoleGate>
-          }
+          element={<Navigate to="/dispatch?tab=payroll" replace />}
         />
         <Route
           path="/my-payslips"
