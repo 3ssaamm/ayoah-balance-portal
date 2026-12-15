@@ -118,35 +118,20 @@ function _buildDispatchPeriodRecordFromTab(parsedTab, sheetName, modifiedIso, bo
   };
 }
 
-function buildDispatchPayrollRecords(config, warnings) {
+function buildDispatchPayrollRecords(config, warnings, preloadedWt) {
   if (!config.workingTimeSpreadsheetId) {
     return [];
   }
-  if (!_canAccessSpreadsheetId_(config.workingTimeSpreadsheetId)) {
-    if (warnings) warnings.push("Working Time spreadsheet is not shared with info@ayoahgo.com yet.");
-    return [];
-  }
+  var wt = preloadedWt || readWorkingTimeSpreadsheetOnce_(config, warnings);
   var records = [];
-  try {
-    var ssWt = SpreadsheetApp.openById(config.workingTimeSpreadsheetId);
-    var fileUpdated = null;
-    try {
-      fileUpdated = DriveApp.getFileById(config.workingTimeSpreadsheetId).getLastUpdated().toISOString();
-    } catch (e) {
-      // Optional Drive metadata
-    }
-    var sheets = ssWt.getSheets();
-    for (var i = 0; i < sheets.length; i++) {
-      var sh = sheets[i];
-      if (sh.getLastRow() < 3 || sh.getLastColumn() < 2) continue;
-      var grid = sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()).getValues();
-      var parsed = parseWorkingTimeSheetTab(grid, sh.getName());
-      if (parsed && parsed.employees.length > 0) {
-        records.push(_buildDispatchPeriodRecordFromTab(parsed, sh.getName(), fileUpdated, { bonusUsdPool: 0, usdToEgpRate: 0 }));
-      }
-    }
-  } catch (e) {
-    if (warnings) warnings.push("Unable to read dispatcher payroll tabs from Working Time sheet.");
+  for (var i = 0; i < wt.tabs.length; i++) {
+    var entry = wt.tabs[i];
+    records.push(
+      _buildDispatchPeriodRecordFromTab(entry.parsed, entry.sheetName, wt.fileUpdated, {
+        bonusUsdPool: 0,
+        usdToEgpRate: 0
+      })
+    );
   }
   return records;
 }

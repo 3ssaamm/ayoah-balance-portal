@@ -31,28 +31,25 @@ export function OverviewPage({ refreshKey }: { refreshKey: number }) {
   const [error, setError] = useState<string | null>(null);
   const [grain, setGrain] = useState<SeriesGrain>("monthly");
 
-  const load = useCallback(
-    async (force = false) => {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await callPortalApi<FleetOverviewResponse>("overview", {}, { token, forceRefresh: force });
-        if (res.data) setData(res.data);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load fleet overview.");
-      } finally {
-        setLoading(false);
-      }
-    },
-    [token]
-  );
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await callPortalApi<FleetOverviewResponse>("overview", {}, { token });
+      if (res.data) setData(res.data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load fleet overview.");
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
 
   useEffect(() => {
-    load(refreshKey > 0);
+    load();
   }, [load, refreshKey]);
 
   if (loading && !data) return <PageSkeleton />;
-  if (error && !data) return <ErrorBanner message={error} onRetry={() => load(true)} />;
+  if (error && !data) return <ErrorBanner message={error} onRetry={() => load()} />;
   if (!data) return null;
 
   const { kpis, dailySeries, monthlySeries, yearlySeries, activeWeekSnapshot, freshness } = data;
@@ -86,7 +83,7 @@ export function OverviewPage({ refreshKey }: { refreshKey: number }) {
         </div>
       </div>
 
-      {error && <ErrorBanner message={error} onRetry={() => load(true)} />}
+      {error && <ErrorBanner message={error} onRetry={() => load()} />}
 
       {/* 6 Executive KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

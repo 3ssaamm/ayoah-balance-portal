@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
 import {
   Activity,
+  AlertCircle,
   CalendarDays,
   Coins,
   CreditCard,
@@ -68,12 +69,16 @@ export function AppShell({
   children,
   onForceRefresh,
   isRefreshing = false,
-  lastSyncedAt = null
+  lastSyncedAt = null,
+  syncError = null,
+  onDismissSyncError
 }: {
   children: React.ReactNode;
   onForceRefresh?: () => void;
   isRefreshing?: boolean;
   lastSyncedAt?: string | null;
+  syncError?: string | null;
+  onDismissSyncError?: () => void;
 }) {
   const { user, logout, hasRole } = useAuth();
   const { preference, setPreference } = useTheme();
@@ -252,6 +257,27 @@ export function AppShell({
         </header>
 
         <main className="flex-1 px-4 sm:px-6 py-5 sm:py-6 pb-24 lg:pb-8 max-w-[1440px] w-full mx-auto">
+          {syncError && (
+            <div
+              role="alert"
+              className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 flex items-center justify-between gap-3 text-xs font-medium text-rose-700 dark:text-rose-200"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <AlertCircle className="h-4 w-4 text-rose-500 shrink-0" />
+                <span className="truncate sm:whitespace-normal">{syncError}</span>
+              </div>
+              {onDismissSyncError && (
+                <button
+                  type="button"
+                  onClick={onDismissSyncError}
+                  aria-label="Dismiss sync error"
+                  className="rounded-lg border border-rose-500/30 px-2.5 py-1 text-[11px] font-semibold hover:bg-rose-500/15 shrink-0"
+                >
+                  Dismiss
+                </button>
+              )}
+            </div>
+          )}
           {children}
         </main>
       </div>

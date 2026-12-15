@@ -86,10 +86,14 @@ function syncPortalToSupabase(config, options) {
     : indexEntries.filter(function (e) { return e.kind === "weekly_payroll"; }).map(function (e) { return e.key; });
 
   if (opts.backfillKind === "dispatch") {
-    var dispatchPayrolls = buildDispatchPayrollRecords(config, warnings);
+    var dispOffset = Math.max(0, Number(opts.offset || 0));
+    var dispLimit = Math.max(1, Math.min(12, Number(opts.limit || 6)));
+    var effSlice = allMonthKeys.slice(dispOffset, dispOffset + dispLimit);
+    var wtData = config.workingTimeSpreadsheetId ? readWorkingTimeSpreadsheetOnce_(config, warnings) : null;
+    var dispatchPayrolls = dispOffset === 0 ? buildDispatchPayrollRecords(config, warnings, wtData) : [];
     var rollupRowsAll = readFleetRollupCacheRows(ssAdmin);
     var perfSnap = computeRollingPerformanceKpis(rollupRowsAll, 6);
-    var effAll = buildDispatchEfficiencyRecords(config, allMonthKeys.slice(0, 6), null, warnings);
+    var effAll = buildDispatchEfficiencyRecords(config, effSlice, null, warnings, wtData);
     return {
       ingestPayload: {
         action: "ingest",
@@ -101,6 +105,10 @@ function syncPortalToSupabase(config, options) {
       },
       summary: {
         mode: "backfill_dispatch",
+        offset: dispOffset,
+        processed: effSlice.length,
+        total: allMonthKeys.length,
+        hasMore: dispOffset + effSlice.length < allMonthKeys.length,
         dispatchEfficiencyCount: effAll.length,
         dispatchPayrollCount: dispatchPayrolls.length,
         warnings: warnings
@@ -187,8 +195,9 @@ function syncPortalToSupabase(config, options) {
     monthPayloadMap[dRec.month_key] = dRec.payload;
   }
 
-  var dispatchEffRecords = buildDispatchEfficiencyRecords(config, changedMonths, monthPayloadMap, warnings);
-  var dispatchPayRecords = config.workingTimeSpreadsheetId ? buildDispatchPayrollRecords(config, warnings) : [];
+  var wtBundle = config.workingTimeSpreadsheetId ? readWorkingTimeSpreadsheetOnce_(config, warnings) : null;
+  var dispatchEffRecords = buildDispatchEfficiencyRecords(config, changedMonths, monthPayloadMap, warnings, wtBundle);
+  var dispatchPayRecords = config.workingTimeSpreadsheetId ? buildDispatchPayrollRecords(config, warnings, wtBundle) : [];
 
   var weeklyRecords = [];
   var driverPayslips = [];

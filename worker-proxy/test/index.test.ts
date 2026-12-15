@@ -240,6 +240,80 @@ describe("Cloudflare Worker Proxy", () => {
     expect(ovJson.meta.syncedAt).toBe("2026-12-14T23:00:00Z");
   });
 
+  it("reads Supabase directly on forceRefresh reads and orders dispatchPayroll by period_key.desc", async () => {
+    let gasCalled = false;
+    let dispatchQueryUrl = "";
+    const sbEnv: WorkerEnv = {
+      ...ENV,
+      SUPABASE_URL: "https://proj.supabase.co",
+      SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test"
+    };
+    const ownerJwt = "header." + btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })) + ".sig";
+
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("script.google.com")) {
+        gasCalled = true;
+        throw new Error("GAS should not be called during read actions");
+      }
+      if (url.includes("/auth/v1/user")) {
+        return new Response(
+          JSON.stringify({
+            id: "u_owner",
+            email: "owner@ayoahgo.com",
+            app_metadata: { role: "owner", display_name: "Owner" }
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("portal_sync_status")) {
+        return new Response(JSON.stringify([{ last_synced_at: "2026-12-15T19:00:00Z" }]), { status: 200 });
+      }
+      if (url.includes("portal_snapshots?snapshot_key=eq.overview")) {
+        return new Response(JSON.stringify([{ payload: { kpis: { totalCredit: 123456 } } }]), { status: 200 });
+      }
+      if (url.includes("portal_dispatch_payrolls")) {
+        dispatchQueryUrl = url;
+        return new Response(
+          JSON.stringify([
+            { payload: { periodKey: "2026-12", label: "December 2026", totals: { baseComp: 13442.84 } } },
+            { payload: { periodKey: "2026-11", label: "November 2026", totals: { baseComp: 32163.23 } } }
+          ]),
+          { status: 200 }
+        );
+      }
+      return new Response("[]", { status: 200 });
+    };
+
+    const ovRes = await handleWorkerRequest(
+      new Request("https://proxy.example.com/", {
+        method: "POST",
+        headers: { Origin: "http://localhost:5173", Authorization: `Bearer ${ownerJwt}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "overview", payload: {}, forceRefresh: true })
+      }),
+      sbEnv,
+      { fetchFn: mockFetch }
+    );
+    const ovJson = (await ovRes.json()) as { ok: boolean; data: { kpis: { totalCredit: number } } };
+    expect(ovJson.ok).toBe(true);
+    expect(ovJson.data.kpis.totalCredit).toBe(123456);
+    expect(gasCalled).toBe(false);
+
+    const dpRes = await handleWorkerRequest(
+      new Request("https://proxy.example.com/", {
+        method: "POST",
+        headers: { Origin: "http://localhost:5173", Authorization: `Bearer ${ownerJwt}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "dispatchPayroll", payload: {} })
+      }),
+      sbEnv,
+      { fetchFn: mockFetch }
+    );
+    const dpJson = (await dpRes.json()) as { ok: boolean; data: { periods: Array<{ periodKey: string }> } };
+    expect(dpJson.ok).toBe(true);
+    expect(dispatchQueryUrl).toContain("order=period_key.desc");
+    expect(dpJson.data.periods[0].periodKey).toBe("2026-12");
+  });
+
   it("signs & verifies V2 payslip share links and enforces strict driver role isolation", async () => {
     const sbEnv: WorkerEnv = {
       ...ENV,

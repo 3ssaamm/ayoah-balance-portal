@@ -30,6 +30,7 @@ function AuthenticatedPortal() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   useEffect(() => {
     registerSyncedAtHandler((iso) => setLastSyncedAt(iso));
@@ -38,10 +39,11 @@ function AuthenticatedPortal() {
   const handleForceRefresh = useCallback(async () => {
     if (isRefreshing) return;
     setIsRefreshing(true);
+    setSyncError(null);
     try {
       await callPortalApi("syncSupabase", {}, { token });
-    } catch {
-      // Allow active view reload even if backend sync fails cleanly
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : "Failed to sync Google Sheets.");
     } finally {
       setRefreshKey((k) => k + 1);
       setIsRefreshing(false);
@@ -60,7 +62,13 @@ function AuthenticatedPortal() {
   const isDriver = user?.role === "driver";
 
   return (
-    <AppShell onForceRefresh={handleForceRefresh} isRefreshing={isRefreshing} lastSyncedAt={lastSyncedAt}>
+    <AppShell
+      onForceRefresh={handleForceRefresh}
+      isRefreshing={isRefreshing}
+      lastSyncedAt={lastSyncedAt}
+      syncError={syncError}
+      onDismissSyncError={() => setSyncError(null)}
+    >
       <Routes>
         <Route
           path="/"

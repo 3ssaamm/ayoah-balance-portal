@@ -23,18 +23,17 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
   const [payslipLoading, setPayslipLoading] = useState(false);
 
   const load = useCallback(
-    async (weekKey?: string, force = false) => {
+    async (weekKey?: string) => {
       setLoading(true);
       setError(null);
       try {
         const res = await callPortalApi<WeeklyPayrollResponse>(
           "payrollWeek",
           weekKey ? { weekKey } : {},
-          { token, forceRefresh: force }
+          { token }
         );
         if (res.data) {
           setData(res.data);
-          if (!weekKey) setSelectedWeek(res.data.week.weekKey);
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to load weekly payroll.");
@@ -46,7 +45,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
   );
 
   useEffect(() => {
-    load(selectedWeek || undefined, refreshKey > 0);
+    load(selectedWeek || undefined);
   }, [load, selectedWeek, refreshKey]);
 
   const openPayslip = async (driverName: string) => {
@@ -67,7 +66,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
   };
 
   if (loading && !data) return <PageSkeleton />;
-  if (error && !data) return <ErrorBanner message={error} onRetry={() => load(selectedWeek, true)} />;
+  if (error && !data) return <ErrorBanner message={error} onRetry={() => load(selectedWeek || undefined)} />;
   if (!data) return null;
 
   const settingsColumns: DataTableColumn<WeeklySettingsRow>[] = [
@@ -233,7 +232,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
         <div className="flex flex-wrap items-center gap-2.5">
           <select
             aria-label="Select Payroll Week"
-            value={data.week.weekKey}
+            value={selectedWeek || data.week.weekKey}
             onChange={(e) => setSelectedWeek(e.target.value)}
             className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2 text-sm font-medium text-[var(--ink-primary)] min-h-[42px]"
           >
@@ -267,7 +266,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
         </div>
       </div>
 
-      {error && <ErrorBanner message={error} onRetry={() => load(selectedWeek, true)} />}
+      {error && <ErrorBanner message={error} onRetry={() => load(selectedWeek || undefined)} />}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard label="Total Driver Payout" value={formatCurrency(t.driverBalance)} sublabel={`${data.settingsRows.length} drivers`} accent />

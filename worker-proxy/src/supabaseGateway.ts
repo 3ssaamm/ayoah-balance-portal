@@ -864,18 +864,7 @@ export async function handleSupabaseAction(
     );
   }
 
-  // Optional forceRefresh before data reads
-  if (forceRefresh && ["owner", "admin", "ops"].includes(user.role)) {
-    const gasSync = await triggerGasSync(fetchImpl, env, user, "syncSupabase", {});
-    if (!gasSync.ok) {
-      return jsonReply(
-        200,
-        gatewayEnvelope(false, undefined, gasSync.error || { code: "SYNC_ERROR", message: "Failed to refresh sheets." }),
-        corsHeaders
-      );
-    }
-  }
-
+  // Pointers: Read endpoints serve directly from Supabase Postgres without blocking on GAS sync.
   // Pillar D: Dispatch Efficiency & 6-Month Rolling KPIs
   if (action === "dispatchEfficiency") {
     const [effRes, perfRes, syncedAt] = await Promise.all([
@@ -944,7 +933,7 @@ export async function handleSupabaseAction(
     }
     const [res, syncedAt] = await Promise.all([
       fetchImpl(
-        `${base}/rest/v1/portal_dispatch_payrolls?select=payload,synced_at&order=modified_time.desc.nullslast`,
+        `${base}/rest/v1/portal_dispatch_payrolls?select=payload,synced_at&order=period_key.desc`,
         { method: "GET", headers: supabaseHeaders(env, bearerToken) }
       ),
       fetchSyncStatus(fetchImpl, env, bearerToken)

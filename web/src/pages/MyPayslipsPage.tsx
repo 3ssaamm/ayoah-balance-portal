@@ -30,9 +30,6 @@ export function MyPayslipsPage({ refreshKey }: { refreshKey: number }) {
         );
         if (res.data) {
           setData(res.data);
-          if (!wk && res.data.selectedPayslip?.week.weekKey) {
-            setSelectedWeek(res.data.selectedPayslip.week.weekKey);
-          }
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to load your payslips.");
@@ -65,7 +62,7 @@ export function MyPayslipsPage({ refreshKey }: { refreshKey: number }) {
         <div className="flex flex-wrap items-center gap-2">
           <select
             aria-label="Select pay period"
-            value={selectedWeek}
+            value={selectedWeek || data?.selectedPayslip?.week.weekKey || ""}
             onChange={(e) => setSelectedWeek(e.target.value)}
             className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 py-2 text-xs font-medium text-[var(--ink-primary)] min-h-[40px]"
           >

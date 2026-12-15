@@ -18,24 +18,21 @@ export function LedgersPage({ refreshKey }: { refreshKey: number }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(
-    async (force = false) => {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await callPortalApi<LoansAndPromosResponse>("ledgers", {}, { token, forceRefresh: force });
-        if (res.data) setData(res.data);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load Master DB ledgers.");
-      } finally {
-        setLoading(false);
-      }
-    },
-    [token]
-  );
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await callPortalApi<LoansAndPromosResponse>("ledgers", {}, { token });
+      if (res.data) setData(res.data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load Master DB ledgers.");
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
 
   useEffect(() => {
-    load(refreshKey > 0);
+    load();
   }, [load, refreshKey]);
 
   const filteredLoans = useMemo(() => {
@@ -45,7 +42,7 @@ export function LedgersPage({ refreshKey }: { refreshKey: number }) {
   }, [data, loanFilter]);
 
   if (loading && !data) return <PageSkeleton />;
-  if (error && !data) return <ErrorBanner message={error} onRetry={() => load(true)} />;
+  if (error && !data) return <ErrorBanner message={error} onRetry={() => load()} />;
   if (!data) return null;
 
   const loanColumns: DataTableColumn<LoanRecord>[] = [

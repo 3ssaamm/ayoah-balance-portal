@@ -341,39 +341,54 @@ function _canAccessSpreadsheetId_(fileId) {
   }
 }
 
-function buildWorkingTimeTabsByMonthKey_(config, warnings) {
-  var byMonthKey = {};
-  if (!config.workingTimeSpreadsheetId) {
+/**
+ * Opens the Working Time spreadsheet at most once, reading every tab once and indexing
+ * both an ordered array of parsed tabs and a lookup map keyed by YYYY-MM monthKey.
+ */
+function readWorkingTimeSpreadsheetOnce_(config, warnings) {
+  var result = { fileUpdated: null, tabs: [], tabsByMonth: {} };
+  if (!config || !config.workingTimeSpreadsheetId) {
     if (warnings) warnings.push("WORKING_TIME_SPREADSHEET_ID not configured; using calendar dispatch schedule.");
-    return byMonthKey;
+    return result;
   }
   if (!_canAccessSpreadsheetId_(config.workingTimeSpreadsheetId)) {
     if (warnings) warnings.push("Working Time spreadsheet is not shared with info@ayoahgo.com yet — using calendar schedule fallback.");
-    return byMonthKey;
+    return result;
   }
   try {
     var ssWt = SpreadsheetApp.openById(config.workingTimeSpreadsheetId);
+    try {
+      result.fileUpdated = DriveApp.getFileById(config.workingTimeSpreadsheetId).getLastUpdated().toISOString();
+    } catch (e) {
+      // Optional Drive metadata
+    }
     var sheets = ssWt.getSheets();
     for (var i = 0; i < sheets.length; i++) {
       var sh = sheets[i];
       var sName = sh.getName();
       if (sh.getLastRow() < 3 || sh.getLastColumn() < 2) continue;
-      var mk = _normalizeSheetMonthKey(sName);
-      if (!mk) continue;
       var grid = sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()).getValues();
       var parsed = parseWorkingTimeSheetTab(grid, sName);
       if (parsed && parsed.employees.length > 0) {
-        byMonthKey[mk] = parsed;
+        result.tabs.push({ sheetName: sName, parsed: parsed });
+        var mk = _normalizeSheetMonthKey(sName);
+        if (mk) {
+          result.tabsByMonth[mk] = parsed;
+        }
       }
     }
   } catch (e) {
     if (warnings) warnings.push("Working Time spreadsheet inaccessible; using calendar schedule fallback.");
   }
-  return byMonthKey;
+  return result;
 }
 
-function buildDispatchEfficiencyRecords(config, monthKeys, cachedMonthPayloads, warnings) {
-  var tabsByMonth = buildWorkingTimeTabsByMonthKey_(config, warnings);
+function buildWorkingTimeTabsByMonthKey_(config, warnings) {
+  return readWorkingTimeSpreadsheetOnce_(config, warnings).tabsByMonth;
+}
+
+function buildDispatchEfficiencyRecords(config, monthKeys, cachedMonthPayloads, warnings, preloadedWt) {
+  var tabsByMonth = preloadedWt ? preloadedWt.tabsByMonth : buildWorkingTimeTabsByMonthKey_(config, warnings);
   var out = [];
   for (var i = 0; i < monthKeys.length; i++) {
     var mk = monthKeys[i];

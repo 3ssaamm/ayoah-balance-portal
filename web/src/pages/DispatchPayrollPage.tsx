@@ -36,17 +36,13 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
       const res = await callPortalApi<DispatchPayrollResponse>("dispatchPayroll", {}, { token });
       if (res.data) {
         setData(res.data);
-        const first = res.data.periods[0];
-        if (first && !selectedKey) {
-          setSelectedKey(first.periodKey);
-        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load dispatcher payroll.");
     } finally {
       setLoading(false);
     }
-  }, [token, selectedKey]);
+  }, [token]);
 
   useEffect(() => {
     load();

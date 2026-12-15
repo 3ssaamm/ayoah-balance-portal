@@ -43,7 +43,6 @@ export function DispatchEfficiencyPage({ refreshKey }: { refreshKey: number }) {
           setData(res.data);
           if (res.data.selectedMonth) {
             setSimulatedOvertime(res.data.selectedMonth.overtimeHours || 0);
-            if (!mk) setSelectedMonthKey(res.data.selectedMonth.monthKey);
           }
         }
       } catch (err) {
@@ -130,7 +129,7 @@ export function DispatchEfficiencyPage({ refreshKey }: { refreshKey: number }) {
           )}
           <select
             aria-label="Select month"
-            value={selectedMonthKey}
+            value={selectedMonthKey || data.selectedMonth?.monthKey || ""}
             onChange={(e) => setSelectedMonthKey(e.target.value)}
             className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 py-2 text-xs font-medium text-[var(--ink-primary)] min-h-[40px]"
           >
