@@ -267,6 +267,390 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    if (action === "list_invites") {
+      const [invRes, listUsersRes] = await Promise.all([
+        fetch(`${supabaseUrl}/rest/v1/portal_invitations?select=*&order=invited_at.desc&limit=200`, {
+          headers: serviceHeaders(serviceKey)
+        }),
+        fetch(`${supabaseUrl}/auth/v1/admin/users?page=1&per_page=200`, {
+          headers: serviceHeaders(serviceKey)
+        })
+      ]);
+      if (!invRes.ok) {
+        throw new Error(`Invitations query failed (${invRes.status}): ${await invRes.text()}`);
+      }
+      const rawInvites = (await invRes.json()) as Array<{
+        id: string;
+        email: string;
+        display_name: string;
+        role: string;
+        driver_name: string | null;
+        invited_by: string;
+        status: "pending" | "accepted" | "revoked";
+        delivery_method: "email" | "link_only";
+        invited_at: string;
+        accepted_at: string | null;
+        revoked_at: string | null;
+      }>;
+      const lastSignInByEmail = new Map<string, string>();
+      if (listUsersRes.ok) {
+        const usersJson = (await listUsersRes.json()) as {
+          users?: Array<{ email?: string; last_sign_in_at?: string | null }>;
+        };
+        for (const u of usersJson.users || []) {
+          if (u.email && u.last_sign_in_at) {
+            lastSignInByEmail.set(String(u.email).toLowerCase(), u.last_sign_in_at);
+          }
+        }
+      }
+
+      const reconciledIds: Array<{ id: string; acceptedAt: string }> = [];
+      const invites = rawInvites.map((row) => {
+        let status = row.status;
+        let acceptedAt = row.accepted_at;
+        if (status === "pending") {
+          const signedAt = lastSignInByEmail.get(row.email.toLowerCase());
+          if (signedAt && signedAt >= row.invited_at) {
+            status = "accepted";
+            acceptedAt = signedAt;
+            reconciledIds.push({ id: row.id, acceptedAt: signedAt });
+          }
+        }
+        return {
+          id: row.id,
+          email: row.email,
+          displayName: row.display_name,
+          role: row.role,
+          driverName: row.driver_name,
+          invitedBy: row.invited_by,
+          status,
+          deliveryMethod: row.delivery_method,
+          invitedAt: row.invited_at,
+          acceptedAt,
+          revokedAt: row.revoked_at
+        };
+      });
+
+      if (reconciledIds.length > 0) {
+        await Promise.all(
+          reconciledIds.map((r) =>
+            fetch(`${supabaseUrl}/rest/v1/portal_invitations?id=eq.${encodeURIComponent(r.id)}`, {
+              method: "PATCH",
+              headers: serviceHeaders(serviceKey, { Prefer: "return=minimal" }),
+              body: JSON.stringify({ status: "accepted", accepted_at: r.acceptedAt })
+            })
+          )
+        );
+      }
+
+      return jsonResponse(200, { ok: true, data: { invites } });
+    }
+
+    if (action === "create_invite") {
+      const email = String(body.email || "").trim().toLowerCase();
+      const displayName = String(body.displayName || "").trim();
+      const role = String(body.role || "ops").trim().toLowerCase();
+      const driverName = body.driverName ? String(body.driverName).trim() : null;
+      const invitedBy = String(body.invitedBy || "owner").trim().toLowerCase();
+      const redirectTo = body.redirectTo ? String(body.redirectTo).trim() : "";
+
+      if (!email || !displayName || !VALID_ROLES.has(role)) {
+        return jsonResponse(400, { ok: false, error: { code: "BAD_REQUEST", message: "Valid email, display name, and role are required." } });
+      }
+      if (role === "driver" && !driverName) {
+        return jsonResponse(400, { ok: false, error: { code: "BAD_REQUEST", message: "Exact Sheet Driver Name is required for driver invites." } });
+      }
+
+      // Revoke any older pending invites for the same email
+      await fetch(
+        `${supabaseUrl}/rest/v1/portal_invitations?email=ilike.${encodeURIComponent(email)}&status=eq.pending`,
+        {
+          method: "PATCH",
+          headers: serviceHeaders(serviceKey, { Prefer: "return=minimal" }),
+          body: JSON.stringify({ status: "revoked", revoked_at: nowIso })
+        }
+      );
+
+      const appMeta: Record<string, unknown> = {
+        role,
+        display_name: displayName,
+        driver_name: role === "driver" ? driverName : null
+      };
+
+      let emailSent = false;
+      let emailWarning: string | null = null;
+
+      // Check if user already exists in Supabase Auth
+      const listRes = await fetch(
+        `${supabaseUrl}/auth/v1/admin/users?page=1&per_page=200`,
+        { headers: serviceHeaders(serviceKey) }
+      );
+      if (listRes.ok) {
+        const listJson = (await listRes.json()) as {
+          users?: Array<{ id: string; email?: string; email_confirmed_at?: string | null; last_sign_in_at?: string | null }>;
+        };
+        const existing = (listJson.users || []).find((u) => String(u.email || "").toLowerCase() === email);
+
+        if (existing) {
+          // Ensure app_metadata reflects newest role & displayName
+          await fetch(`${supabaseUrl}/auth/v1/admin/users/${existing.id}`, {
+            method: "PUT",
+            headers: serviceHeaders(serviceKey),
+            body: JSON.stringify({ app_metadata: appMeta })
+          });
+          emailWarning = existing.last_sign_in_at
+            ? "Account already registered; share the copyable link below so they can set a new password."
+            : "Account already exists; share the copyable link below so they can finish setting their password.";
+        } else {
+          const inviteBody: Record<string, unknown> = {
+            email,
+            data: { display_name: displayName }
+          };
+          const inviteUrl = redirectTo
+            ? `${supabaseUrl}/auth/v1/invite?redirect_to=${encodeURIComponent(redirectTo)}`
+            : `${supabaseUrl}/auth/v1/invite`;
+          const invRes = await fetch(inviteUrl, {
+            method: "POST",
+            headers: serviceHeaders(serviceKey),
+            body: JSON.stringify(inviteBody)
+          });
+          if (invRes.ok) {
+            const invJson = (await invRes.json()) as { id?: string; user?: { id?: string } };
+            const createdUserId = invJson.id || invJson.user?.id || "";
+            if (createdUserId) {
+              await fetch(`${supabaseUrl}/auth/v1/admin/users/${createdUserId}`, {
+                method: "PUT",
+                headers: serviceHeaders(serviceKey),
+                body: JSON.stringify({ app_metadata: appMeta })
+              });
+            }
+            emailSent = true;
+          } else {
+            const errTxt = await invRes.text();
+            emailWarning = `Supabase email delivery unavailable (${invRes.status}); share the copyable invite link directly. ${errTxt.slice(0, 120)}`;
+          }
+        }
+      } else {
+        emailWarning = "Could not query existing Auth users for email dispatch; share the copyable invite link directly.";
+      }
+
+      const insRes = await fetch(`${supabaseUrl}/rest/v1/portal_invitations`, {
+        method: "POST",
+        headers: serviceHeaders(serviceKey, { Prefer: "return=representation" }),
+        body: JSON.stringify([
+          {
+            email,
+            display_name: displayName,
+            role,
+            driver_name: role === "driver" ? driverName : null,
+            invited_by: invitedBy,
+            status: "pending",
+            delivery_method: emailSent ? "email" : "link_only",
+            invited_at: nowIso
+          }
+        ])
+      });
+      if (!insRes.ok) {
+        throw new Error(`Failed to record invitation (${insRes.status}): ${await insRes.text()}`);
+      }
+      const inserted = (await insRes.json()) as Array<{
+        id: string;
+        email: string;
+        display_name: string;
+        role: string;
+        driver_name: string | null;
+        invited_by: string;
+        status: "pending" | "accepted" | "revoked";
+        delivery_method: "email" | "link_only";
+        invited_at: string;
+        accepted_at: string | null;
+        revoked_at: string | null;
+      }>;
+      const row = inserted[0];
+      return jsonResponse(200, {
+        ok: true,
+        data: {
+          invitation: {
+            id: row.id,
+            email: row.email,
+            displayName: row.display_name,
+            role: row.role,
+            driverName: row.driver_name,
+            invitedBy: row.invited_by,
+            status: row.status,
+            deliveryMethod: row.delivery_method,
+            invitedAt: row.invited_at,
+            acceptedAt: row.accepted_at,
+            revokedAt: row.revoked_at
+          },
+          emailSent,
+          emailWarning
+        }
+      });
+    }
+
+    if (action === "get_invite") {
+      const inviteId = String(body.inviteId || "").trim();
+      if (!inviteId) {
+        return jsonResponse(400, { ok: false, error: { code: "BAD_REQUEST", message: "inviteId is required." } });
+      }
+      const res = await fetch(
+        `${supabaseUrl}/rest/v1/portal_invitations?id=eq.${encodeURIComponent(inviteId)}&select=*&limit=1`,
+        { headers: serviceHeaders(serviceKey) }
+      );
+      if (!res.ok) throw new Error(`Invite lookup failed (${res.status})`);
+      const rows = (await res.json()) as Array<{
+        id: string;
+        email: string;
+        display_name: string;
+        role: string;
+        driver_name: string | null;
+        invited_by: string;
+        status: "pending" | "accepted" | "revoked";
+        delivery_method: "email" | "link_only";
+        invited_at: string;
+        accepted_at: string | null;
+        revoked_at: string | null;
+      }>;
+      if (!rows.length) {
+        return jsonResponse(404, { ok: false, error: { code: "INVALID_INVITE", message: "Invitation not found." } });
+      }
+      const r = rows[0];
+      return jsonResponse(200, {
+        ok: true,
+        data: {
+          invitation: {
+            id: r.id,
+            email: r.email,
+            displayName: r.display_name,
+            role: r.role,
+            driverName: r.driver_name,
+            invitedBy: r.invited_by,
+            status: r.status,
+            deliveryMethod: r.delivery_method,
+            invitedAt: r.invited_at,
+            acceptedAt: r.accepted_at,
+            revokedAt: r.revoked_at
+          }
+        }
+      });
+    }
+
+    if (action === "revoke_invite") {
+      const inviteId = String(body.inviteId || "").trim();
+      if (!inviteId) {
+        return jsonResponse(400, { ok: false, error: { code: "BAD_REQUEST", message: "inviteId is required." } });
+      }
+      const res = await fetch(
+        `${supabaseUrl}/rest/v1/portal_invitations?id=eq.${encodeURIComponent(inviteId)}&status=eq.pending`,
+        {
+          method: "PATCH",
+          headers: serviceHeaders(serviceKey, { Prefer: "return=minimal" }),
+          body: JSON.stringify({ status: "revoked", revoked_at: nowIso })
+        }
+      );
+      if (!res.ok) throw new Error(`Revoke invite failed (${res.status}): ${await res.text()}`);
+      return jsonResponse(200, { ok: true, data: { revoked: true } });
+    }
+
+    if (action === "complete_invite") {
+      const inviteId = String(body.inviteId || "").trim();
+      const password = String(body.password || "");
+      if (!inviteId || password.length < 10) {
+        return jsonResponse(400, { ok: false, error: { code: "BAD_REQUEST", message: "Valid invite and password (min 10 chars) required." } });
+      }
+      const invRes = await fetch(
+        `${supabaseUrl}/rest/v1/portal_invitations?id=eq.${encodeURIComponent(inviteId)}&select=*&limit=1`,
+        { headers: serviceHeaders(serviceKey) }
+      );
+      if (!invRes.ok) throw new Error(`Invite lookup failed (${invRes.status})`);
+      const invRows = (await invRes.json()) as Array<{
+        id: string;
+        email: string;
+        display_name: string;
+        role: string;
+        driver_name: string | null;
+        status: string;
+      }>;
+      if (!invRows.length || invRows[0].status !== "pending") {
+        return jsonResponse(400, {
+          ok: false,
+          error: { code: "INVALID_INVITE", message: "This invitation is invalid, already accepted, or revoked." }
+        });
+      }
+      const inv = invRows[0];
+      const appMeta: Record<string, unknown> = {
+        role: inv.role,
+        display_name: inv.display_name,
+        driver_name: inv.role === "driver" ? inv.driver_name : null
+      };
+
+      const listRes = await fetch(
+        `${supabaseUrl}/auth/v1/admin/users?page=1&per_page=200`,
+        { headers: serviceHeaders(serviceKey) }
+      );
+      if (!listRes.ok) throw new Error(`Admin users list failed (${listRes.status})`);
+      const listJson = (await listRes.json()) as { users?: Array<{ id: string; email?: string }> };
+      const existing = (listJson.users || []).find((u) => String(u.email || "").toLowerCase() === inv.email.toLowerCase());
+
+      if (existing) {
+        const updRes = await fetch(`${supabaseUrl}/auth/v1/admin/users/${existing.id}`, {
+          method: "PUT",
+          headers: serviceHeaders(serviceKey),
+          body: JSON.stringify({
+            password,
+            email_confirm: true,
+            app_metadata: appMeta
+          })
+        });
+        if (!updRes.ok) throw new Error(`Failed to set user password (${updRes.status}): ${await updRes.text()}`);
+      } else {
+        const createRes = await fetch(`${supabaseUrl}/auth/v1/admin/users`, {
+          method: "POST",
+          headers: serviceHeaders(serviceKey),
+          body: JSON.stringify({
+            email: inv.email,
+            password,
+            email_confirm: true,
+            app_metadata: appMeta
+          })
+        });
+        if (!createRes.ok) throw new Error(`Failed to create user (${createRes.status}): ${await createRes.text()}`);
+      }
+
+      await fetch(`${supabaseUrl}/rest/v1/portal_invitations?id=eq.${encodeURIComponent(inviteId)}`, {
+        method: "PATCH",
+        headers: serviceHeaders(serviceKey, { Prefer: "return=minimal" }),
+        body: JSON.stringify({ status: "accepted", accepted_at: nowIso })
+      });
+
+      return jsonResponse(200, {
+        ok: true,
+        data: {
+          email: inv.email,
+          displayName: inv.display_name,
+          role: inv.role,
+          driverName: inv.driver_name
+        }
+      });
+    }
+
+    if (action === "mark_invite_accepted_by_email") {
+      const email = String(body.email || "").trim().toLowerCase();
+      if (!email) {
+        return jsonResponse(400, { ok: false, error: { code: "BAD_REQUEST", message: "email is required." } });
+      }
+      await fetch(
+        `${supabaseUrl}/rest/v1/portal_invitations?email=ilike.${encodeURIComponent(email)}&status=eq.pending`,
+        {
+          method: "PATCH",
+          headers: serviceHeaders(serviceKey, { Prefer: "return=minimal" }),
+          body: JSON.stringify({ status: "accepted", accepted_at: nowIso })
+        }
+      );
+      return jsonResponse(200, { ok: true, data: { accepted: true } });
+    }
+
     if (action === "get_driver_payslip") {
       const weekKey = String(body.weekKey || "").trim();
       const driverName = String(body.driverName || "").trim();

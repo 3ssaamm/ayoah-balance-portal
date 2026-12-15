@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Coins, RefreshCw, Save, Sparkles } from "lucide-react";
+import { Coins, RefreshCw, Sparkles } from "lucide-react";
 import type { DispatchEmployeeRow, DispatchPayrollPeriod, DispatchPayrollResponse } from "@shared/types/api";
 import { callPortalApi } from "../api/client";
 import { useAuth } from "../context/AuthContext";
@@ -18,7 +18,6 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
   const [selectedKey, setSelectedKey] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   // Interactive USD -> EGP Bonus Pool Calculator controls
   const [bonusUsd, setBonusUsd] = useState<number>(0);
@@ -28,8 +27,6 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
   const [leadersSet, setLeadersSet] = useState<Set<string>>(() => new Set(["nour", "muhammad"]));
   const [excludedSet, setExcludedSet] = useState<Set<string>>(() => new Set(["mohanad"]));
   const [fetchingFx, setFetchingFx] = useState(false);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [committing, setCommitting] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -180,40 +177,6 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
     }
   };
 
-  const handleCommitDualWrite = async () => {
-    if (!activePeriod) return;
-    setCommitting(true);
-    setError(null);
-    setSuccessMsg(null);
-    try {
-      const res = await callPortalApi<{ period: DispatchPayrollPeriod; syncedAt: string }>(
-        "commitDispatchPayroll",
-        {
-          sheetName: activePeriod.sheetName,
-          bonusUsdPool: bonusUsd,
-          usdToEgpRate: usdToEgp,
-          leaders: Array.from(leadersSet),
-          excluded: Array.from(excludedSet)
-        },
-        { token }
-      );
-      if (res.data?.period && data) {
-        const updatedPeriods = data.periods.map((p) =>
-          p.periodKey === res.data!.period.periodKey ? res.data!.period : p
-        );
-        setData({ ...data, periods: updatedPeriods });
-        setSuccessMsg(
-          `Dual-Write complete: "${activePeriod.sheetName}" updated in Google Sheets (LockService) & synced to Supabase.`
-        );
-      }
-      setConfirmOpen(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to commit dispatcher payroll.");
-    } finally {
-      setCommitting(false);
-    }
-  };
-
   const toggleSet = (setter: React.Dispatch<React.SetStateAction<Set<string>>>, name: string) => {
     const key = name.toLowerCase();
     setter((prev) => {
@@ -235,7 +198,7 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
             Dispatcher Payroll & EGP Bonus Calculator
           </h1>
           <p className="text-xs sm:text-sm text-[var(--ink-muted)] mt-0.5">
-            Timesheet hours, USD → EGP bonus pool splits & Dual-Write Google Sheet commit (Owner / Admin)
+            Read-only timesheet hours &amp; live USD → EGP bonus pool calculator (does not modify Google Sheets)
           </p>
         </div>
 
@@ -254,13 +217,6 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
       </div>
 
       {error && <ErrorBanner message={error} onRetry={load} />}
-
-      {successMsg && (
-        <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3.5 flex items-center gap-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          {successMsg}
-        </div>
-      )}
 
       {activePeriod && preview ? (
         <>
@@ -302,14 +258,6 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
                   Leaders receive 2× shares, eligible regular dispatchers receive 1× share, DR & excluded staff receive 0.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setConfirmOpen(true)}
-                className="inline-flex items-center gap-2 rounded-full bg-[#D4AF37] hover:bg-[#E5C558] text-[#2C333B] font-semibold text-xs px-4 py-2.5 min-h-[40px]"
-              >
-                <Save className="h-4 w-4" />
-                Commit Payroll & Sync Sheet
-              </button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -464,37 +412,6 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
       ) : (
         <div className="portal-card p-8 text-center text-sm text-[var(--ink-muted)]">
           No Working Time dispatcher payroll tabs found yet. Share your Working Time sheet with Owner email and run Refresh.
-        </div>
-      )}
-
-      {/* Dual-Write Confirmation Modal */}
-      {confirmOpen && activePeriod && preview && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4">
-          <div className="portal-card w-full max-w-md p-6 space-y-4">
-            <h3 className="text-lg font-bold text-[var(--ink-primary)]">Confirm Sheet Dual-Write</h3>
-            <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
-              This will acquire <span className="font-mono">LockService</span> on Google Sheets, write the 7-column Management Summary & payslip tables onto tab{" "}
-              <span className="font-semibold text-[var(--ink-primary)]">{activePeriod.sheetName}</span> ({formatEgp(preview.totals.totalComp)} total), and update Supabase immediately.
-            </p>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setConfirmOpen(false)}
-                disabled={committing}
-                className="rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-semibold text-[var(--ink-secondary)]"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleCommitDualWrite}
-                disabled={committing}
-                className="rounded-xl bg-[#D4AF37] hover:bg-[#E5C558] px-4 py-2 text-xs font-semibold text-[#2C333B] disabled:opacity-60"
-              >
-                {committing ? "Writing & Syncing..." : "Confirm & Write"}
-              </button>
-            </div>
-          </div>
         </div>
       )}
     </div>

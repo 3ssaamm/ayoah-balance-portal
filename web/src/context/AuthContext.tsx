@@ -15,6 +15,7 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<void>;
   demoLogin: () => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  completeSession: (res: LoginResponse) => void;
   logout: () => void;
   hasRole: (allowed: PortalRole[]) => boolean;
 }
@@ -101,6 +102,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         login,
         demoLogin,
         changePassword,
+        completeSession: persistSession,
         logout,
         hasRole
       }}

@@ -15,6 +15,23 @@ import { DispatchEfficiencyPage } from "./pages/DispatchEfficiencyPage";
 import { DispatchPayrollPage } from "./pages/DispatchPayrollPage";
 import { MyPayslipsPage } from "./pages/MyPayslipsPage";
 import { SharedPayslipViewPage } from "./pages/SharedPayslipViewPage";
+import { AcceptInvitePage } from "./pages/AcceptInvitePage";
+
+function extractSupabaseHashInviteToken(): string | null {
+  if (typeof window === "undefined") return null;
+  const rawHash = window.location.hash || "";
+  if (!rawHash.includes("access_token=")) return null;
+  const trimmed = rawHash.replace(/^#/, "");
+  const queryPart = trimmed.includes("?") ? trimmed.split("?")[1] : trimmed;
+  const params = new URLSearchParams(queryPart);
+  const token = params.get("access_token");
+  const type = params.get("type");
+  if (token && (type === "invite" || type === "recovery" || type === "signup")) {
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/accept-invite`);
+    return token;
+  }
+  return null;
+}
 
 function RoleGate({ allowed, children }: { allowed: PortalRole[]; children: JSX.Element }) {
   const { hasRole, user } = useAuth();
@@ -24,7 +41,13 @@ function RoleGate({ allowed, children }: { allowed: PortalRole[]; children: JSX.
   return children;
 }
 
-function AuthenticatedPortal() {
+function AuthenticatedPortal({
+  inviteAccessToken,
+  onClearInviteToken
+}: {
+  inviteAccessToken: string | null;
+  onClearInviteToken: () => void;
+}) {
   const { isAuthenticated, token, user } = useAuth();
   const location = useLocation();
   const [refreshKey, setRefreshKey] = useState(0);
@@ -49,6 +72,16 @@ function AuthenticatedPortal() {
       setIsRefreshing(false);
     }
   }, [isRefreshing, token]);
+
+  // Public invite setup route bypasses login cleanly
+  if (location.pathname.startsWith("/accept-invite")) {
+    return (
+      <AcceptInvitePage
+        supabaseAccessToken={inviteAccessToken}
+        onConsumed={onClearInviteToken}
+      />
+    );
+  }
 
   // Public signed share link bypasses login cleanly (single driver + single week only)
   if (location.pathname.startsWith("/payslip-share")) {
@@ -137,11 +170,16 @@ function AuthenticatedPortal() {
 }
 
 export function App() {
+  const [inviteAccessToken, setInviteAccessToken] = useState<string | null>(() => extractSupabaseHashInviteToken());
+
   return (
     <ThemeProvider>
       <AuthProvider>
         <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-          <AuthenticatedPortal />
+          <AuthenticatedPortal
+            inviteAccessToken={inviteAccessToken}
+            onClearInviteToken={() => setInviteAccessToken(null)}
+          />
         </HashRouter>
       </AuthProvider>
     </ThemeProvider>

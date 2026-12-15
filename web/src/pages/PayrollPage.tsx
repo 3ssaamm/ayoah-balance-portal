@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
-import { FileText } from "lucide-react";
-import type { AdvanceRow, DriverPayslipDetail, WeeklyPayrollResponse, WeeklySettingsRow } from "@shared/types/api";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, FileText } from "lucide-react";
+import type { AdvanceRow, DriverPayslipDetail, WeeklyPayrollMeta, WeeklyPayrollResponse, WeeklySettingsRow } from "@shared/types/api";
 import { callPortalApi } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { DataTable, type DataTableColumn } from "../components/ui/DataTable";
@@ -9,7 +9,7 @@ import { PageSkeleton } from "../components/ui/Skeleton";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { PrintablePayslipModal } from "../components/payroll/PrintablePayslipModal";
-import { formatCurrency, formatPercent } from "../utils/format";
+import { extractWeekSortDate, formatCurrency, formatPercent, formatWeekDisplayLabel, getWeekMonthBucket } from "../utils/format";
 
 export function PayrollPage({ refreshKey }: { refreshKey: number }) {
   const { token } = useAuth();
@@ -65,9 +65,45 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
     }
   };
 
+  const sortedWeeks: WeeklyPayrollMeta[] = useMemo(() => {
+    if (!data?.availableWeeks?.length) return [];
+    return [...data.availableWeeks].sort((a, b) => extractWeekSortDate(b).localeCompare(extractWeekSortDate(a)));
+  }, [data?.availableWeeks]);
+
+  const monthGroups = useMemo(() => {
+    const groups: Array<{ monthKey: string; monthLabel: string; weeks: WeeklyPayrollMeta[] }> = [];
+    const byKey = new Map<string, { monthKey: string; monthLabel: string; weeks: WeeklyPayrollMeta[] }>();
+    for (const w of sortedWeeks) {
+      const bucket = getWeekMonthBucket(w);
+      let g = byKey.get(bucket.monthKey);
+      if (!g) {
+        g = { monthKey: bucket.monthKey, monthLabel: bucket.monthLabel, weeks: [] };
+        byKey.set(bucket.monthKey, g);
+        groups.push(g);
+      }
+      g.weeks.push(w);
+    }
+    return groups;
+  }, [sortedWeeks]);
+
+  const activeWeekKey = selectedWeek || data?.week.weekKey || "";
+  const activeWeekIndex = sortedWeeks.findIndex((w) => w.weekKey === activeWeekKey);
+  const activeMonthBucket = useMemo(() => {
+    const cur = sortedWeeks[activeWeekIndex] || data?.week;
+    return cur ? getWeekMonthBucket(cur).monthKey : monthGroups[0]?.monthKey || "";
+  }, [sortedWeeks, activeWeekIndex, data?.week, monthGroups]);
+
+  const weeksInSelectedMonth = useMemo(() => {
+    return monthGroups.find((g) => g.monthKey === activeMonthBucket)?.weeks || sortedWeeks;
+  }, [monthGroups, activeMonthBucket, sortedWeeks]);
+
   if (loading && !data) return <PageSkeleton />;
   if (error && !data) return <ErrorBanner message={error} onRetry={() => load(selectedWeek || undefined)} />;
   if (!data) return null;
+
+  const activeWeekDisplay = formatWeekDisplayLabel(data.week);
+  const canGoNewer = activeWeekIndex > 0;
+  const canGoOlder = activeWeekIndex >= 0 && activeWeekIndex < sortedWeeks.length - 1;
 
   const settingsColumns: DataTableColumn<WeeklySettingsRow>[] = [
     {
@@ -230,18 +266,66 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <select
-            aria-label="Select Payroll Week"
-            value={selectedWeek || data.week.weekKey}
-            onChange={(e) => setSelectedWeek(e.target.value)}
-            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2 text-sm font-medium text-[var(--ink-primary)] min-h-[42px]"
-          >
-            {data.availableWeeks.map((w) => (
-              <option key={w.weekKey} value={w.weekKey}>
-                {w.label}
-              </option>
-            ))}
-          </select>
+          <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-1">
+            {monthGroups.length > 1 && (
+              <select
+                aria-label="Select Payroll Month"
+                value={activeMonthBucket}
+                onChange={(e) => {
+                  const chosenGroup = monthGroups.find((g) => g.monthKey === e.target.value);
+                  if (chosenGroup?.weeks[0]) {
+                    setSelectedWeek(chosenGroup.weeks[0].weekKey);
+                  }
+                }}
+                className="rounded-lg bg-[var(--surface-inset)] px-2.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)] min-h-[36px] border border-[var(--border-subtle)]"
+              >
+                {monthGroups.map((g) => (
+                  <option key={g.monthKey} value={g.monthKey}>
+                    {g.monthLabel}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <button
+              type="button"
+              aria-label="Previous Payroll Week"
+              disabled={!canGoOlder}
+              onClick={() => {
+                if (canGoOlder) setSelectedWeek(sortedWeeks[activeWeekIndex + 1].weekKey);
+              }}
+              title="Older week"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--ink-primary)] hover:border-[#D4AF37]/60 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+
+            <select
+              aria-label="Select Payroll Week"
+              value={activeWeekKey}
+              onChange={(e) => setSelectedWeek(e.target.value)}
+              className="rounded-lg bg-transparent px-2.5 py-1.5 text-xs sm:text-sm font-semibold text-[var(--ink-primary)] min-h-[36px]"
+            >
+              {weeksInSelectedMonth.map((w) => (
+                <option key={w.weekKey} value={w.weekKey}>
+                  {formatWeekDisplayLabel(w)}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              aria-label="Next Payroll Week"
+              disabled={!canGoNewer}
+              onClick={() => {
+                if (canGoNewer) setSelectedWeek(sortedWeeks[activeWeekIndex - 1].weekKey);
+              }}
+              title="Newer week"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--ink-primary)] hover:border-[#D4AF37]/60 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
 
           <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-0.5">
             <button
@@ -277,7 +361,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
 
       {tab === "settings" ? (
         <DataTable
-          title={`Weekly Settings Audit — ${data.week.label}`}
+          title={`Weekly Settings Audit — ${activeWeekDisplay}`}
           subtitle="Click any driver row or 'View' to open their printable PDF payslip"
           rows={data.settingsRows}
           columns={settingsColumns}
@@ -306,7 +390,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
         />
       ) : (
         <DataTable
-          title={`Advances Register — ${data.week.label}`}
+          title={`Advances Register — ${activeWeekDisplay}`}
           subtitle="Native 3% advance fee formula applied"
           rows={data.advances}
           columns={advanceColumns}

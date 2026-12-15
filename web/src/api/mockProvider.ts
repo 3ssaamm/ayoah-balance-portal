@@ -24,6 +24,7 @@ import type {
   PayslipDailyItem,
   PayslipDeductionItem,
   PortalAction,
+  PortalInvitationRecord,
   PortalRole,
   PortalUserRecord,
   RollupPoint,
@@ -583,6 +584,35 @@ const MOCK_PORTAL_USERS: PortalUserRecord[] = [
   }
 ];
 
+const MOCK_PORTAL_INVITES: PortalInvitationRecord[] = [
+  {
+    id: "inv_seed_1",
+    email: "ops.lead@ayoah-sandbox.local",
+    displayName: "Ops Coordinator",
+    role: "ops",
+    driverName: null,
+    invitedBy: "owner.demo@ayoah-sandbox.local",
+    status: "accepted",
+    deliveryMethod: "email",
+    invitedAt: "2026-12-10T10:15:00Z",
+    acceptedAt: "2026-12-10T10:28:00Z",
+    revokedAt: null
+  },
+  {
+    id: "inv_seed_2",
+    email: "elena.driver@ayoah-sandbox.local",
+    displayName: "Elena Rostova",
+    role: "driver",
+    driverName: "Elena Rostova",
+    invitedBy: "owner.demo@ayoah-sandbox.local",
+    status: "pending",
+    deliveryMethod: "email",
+    invitedAt: "2026-12-14T16:40:00Z",
+    acceptedAt: null,
+    revokedAt: null
+  }
+];
+
 function buildMockDispatchEfficiency(monthKey?: string): DispatchEfficiencyResponse {
   const targetMeta = MONTHS_META.find((m) => m.monthKey === monthKey) || MONTHS_META[0];
   const daily = buildDailyMonthResponse(targetMeta.monthKey);
@@ -805,6 +835,98 @@ export async function handleMockRequest<T>(
     if (idx >= 0) MOCK_PORTAL_USERS[idx] = nextRec;
     else MOCK_PORTAL_USERS.push(nextRec);
     return { ok: true, data: { ...nextRec, mode: idx >= 0 ? "updated" : "created" } as unknown as T, meta };
+  }
+  if (action === "listInvites") {
+    return { ok: true, data: { invites: [...MOCK_PORTAL_INVITES] } as unknown as T, meta };
+  }
+  if (action === "invitePortalUser") {
+    const email = String(payload.email || "").trim().toLowerCase();
+    const role = (String(payload.role || "ops").toLowerCase() as PortalRole);
+    const displayName = String(payload.displayName || email);
+    const driverName = payload.driverName ? String(payload.driverName) : null;
+    for (const oldInv of MOCK_PORTAL_INVITES) {
+      if (oldInv.email === email && oldInv.status === "pending") {
+        oldInv.status = "revoked";
+        oldInv.revokedAt = new Date().toISOString();
+      }
+    }
+    const rec: PortalInvitationRecord = {
+      id: `inv_${Date.now()}`,
+      email,
+      displayName,
+      role,
+      driverName: role === "driver" ? driverName : null,
+      invitedBy: "owner.demo@ayoah-sandbox.local",
+      status: "pending",
+      deliveryMethod: "email",
+      invitedAt: new Date().toISOString(),
+      acceptedAt: null,
+      revokedAt: null
+    };
+    MOCK_PORTAL_INVITES.unshift(rec);
+    const mockTok = btoa(JSON.stringify({ inviteId: rec.id, email }));
+    return {
+      ok: true,
+      data: {
+        invitation: rec,
+        invitePath: `#/accept-invite?token=${encodeURIComponent(mockTok)}`,
+        emailSent: true,
+        emailWarning: null
+      } as unknown as T,
+      meta
+    };
+  }
+  if (action === "revokeInvite") {
+    const id = String(payload.inviteId || "");
+    const found = MOCK_PORTAL_INVITES.find((i) => i.id === id);
+    if (found && found.status === "pending") {
+      found.status = "revoked";
+      found.revokedAt = new Date().toISOString();
+    }
+    return { ok: true, data: { revoked: true } as unknown as T, meta };
+  }
+  if (action === "verifyInviteToken") {
+    try {
+      const parsed = JSON.parse(atob(String(payload.token || ""))) as { inviteId?: string };
+      const inv = MOCK_PORTAL_INVITES.find((i) => i.id === parsed.inviteId && i.status === "pending");
+      if (!inv) return { ok: false, error: { code: "INVALID_INVITE", message: "Invalid or expired invite." }, meta };
+      return {
+        ok: true,
+        data: {
+          invitationId: inv.id,
+          email: inv.email,
+          displayName: inv.displayName,
+          role: inv.role,
+          driverName: inv.driverName
+        } as unknown as T,
+        meta
+      };
+    } catch {
+      return { ok: false, error: { code: "INVALID_INVITE", message: "Invalid invite token." }, meta };
+    }
+  }
+  if (action === "completeInvite") {
+    try {
+      const parsed = JSON.parse(atob(String(payload.inviteToken || ""))) as { inviteId?: string };
+      const inv = MOCK_PORTAL_INVITES.find((i) => i.id === parsed.inviteId && i.status === "pending");
+      if (!inv) return { ok: false, error: { code: "INVALID_INVITE", message: "Invalid or expired invite." }, meta };
+      inv.status = "accepted";
+      inv.acceptedAt = new Date().toISOString();
+      const resp: LoginResponse = {
+        token: `mock_tok_${inv.role}_invited`,
+        expiresAt: new Date(Date.now() + 8 * 3600 * 1000).toISOString(),
+        user: {
+          userId: `mock_${inv.id}`,
+          email: inv.email,
+          displayName: inv.displayName,
+          role: inv.role,
+          driverName: inv.driverName || null
+        }
+      };
+      return { ok: true, data: resp as unknown as T, meta };
+    } catch {
+      return { ok: false, error: { code: "INVALID_INVITE", message: "Invalid invite token." }, meta };
+    }
   }
   if (action === "dispatchEfficiency") {
     return { ok: true, data: buildMockDispatchEfficiency(payload.monthKey as string | undefined) as unknown as T, meta };

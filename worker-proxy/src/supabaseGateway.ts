@@ -6,6 +6,7 @@ import type {
   DriverPayslipDetail,
   PayslipDailyItem,
   PayslipDeductionItem,
+  PortalInvitationRecord,
   PortalRole,
   PortalUserRecord,
   SharedDriverPayslipView,
@@ -161,6 +162,54 @@ export async function verifyPayslipShareToken(
     if (!parsed.weekKey || !parsed.driverName || !parsed.exp) return null;
     if (nowSec >= Number(parsed.exp)) return null;
     return { weekKey: parsed.weekKey, driverName: parsed.driverName, exp: Number(parsed.exp) };
+  } catch {
+    return null;
+  }
+}
+
+async function getInviteSigningSecret(env: WorkerEnv): Promise<CryptoKey> {
+  const raw = `${String(env.SUPABASE_SYNC_SECRET || env.PROXY_SECRET || "").trim()}|portal-invite-v1`;
+  return crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(raw),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+}
+
+export async function signInviteToken(
+  payload: { inviteId: string; email: string; exp: number },
+  env: WorkerEnv
+): Promise<string> {
+  const jsonBytes = new TextEncoder().encode(JSON.stringify(payload));
+  const payloadB64 = toBase64Url(jsonBytes);
+  const key = await getInviteSigningSecret(env);
+  const sigBuf = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payloadB64));
+  const sigB64 = toBase64Url(new Uint8Array(sigBuf));
+  return `${payloadB64}.${sigB64}`;
+}
+
+export async function verifyInviteToken(
+  token: string,
+  env: WorkerEnv,
+  nowSec: number = Math.floor(Date.now() / 1000)
+): Promise<{ inviteId: string; email: string; exp: number } | null> {
+  const parts = String(token || "").trim().split(".");
+  if (parts.length !== 2) return null;
+  const [payloadB64, sigB64] = parts;
+  if (!payloadB64 || !sigB64) return null;
+
+  const key = await getInviteSigningSecret(env);
+  const expectedBuf = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payloadB64));
+  const expectedSig = toBase64Url(new Uint8Array(expectedBuf));
+  if (!constantTimeEqual(sigB64, expectedSig)) return null;
+
+  try {
+    const parsed = JSON.parse(fromBase64Url(payloadB64)) as { inviteId?: string; email?: string; exp?: number };
+    if (!parsed.inviteId || !parsed.email || !parsed.exp) return null;
+    if (nowSec >= Number(parsed.exp)) return null;
+    return { inviteId: parsed.inviteId, email: parsed.email, exp: Number(parsed.exp) };
   } catch {
     return null;
   }
@@ -485,6 +534,197 @@ export async function handleSupabaseAction(
     return jsonReply(200, gatewayEnvelope(true, view, undefined), corsHeaders);
   }
 
+  // Public invite verification & password setup (placed before authenticated JWT guard)
+  if (action === "verifyInviteToken") {
+    const supabaseAccessToken = String(payload.supabaseAccessToken || "").trim();
+    if (supabaseAccessToken) {
+      const authUser = await fetchAuthUser(fetchImpl, env, supabaseAccessToken);
+      if (!authUser) {
+        return jsonReply(
+          200,
+          gatewayEnvelope(false, undefined, { code: "INVALID_INVITE", message: "Email invite session is invalid or expired. Ask an Admin for a fresh invite link." }),
+          corsHeaders
+        );
+      }
+      return jsonReply(
+        200,
+        gatewayEnvelope(
+          true,
+          {
+            email: authUser.email,
+            displayName: authUser.displayName,
+            role: authUser.role,
+            driverName: authUser.driverName || null
+          },
+          undefined
+        ),
+        corsHeaders
+      );
+    }
+
+    const inviteToken = String(payload.token || "").trim();
+    const verified = await verifyInviteToken(inviteToken, env);
+    if (!verified) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "INVALID_INVITE", message: "This invitation link is invalid or expired." }),
+        corsHeaders
+      );
+    }
+
+    const edgeRes = await callPortalSyncEdge(fetchImpl, env, {
+      action: "get_invite",
+      inviteId: verified.inviteId
+    });
+    const inv = edgeRes.data?.invitation as PortalInvitationRecord | undefined;
+    if (!edgeRes.ok || !inv || inv.status !== "pending") {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "INVALID_INVITE", message: "This invitation has already been accepted or revoked." }),
+        corsHeaders
+      );
+    }
+
+    return jsonReply(
+      200,
+      gatewayEnvelope(
+        true,
+        {
+          invitationId: inv.id,
+          email: inv.email,
+          displayName: inv.displayName,
+          role: inv.role,
+          driverName: inv.driverName || null,
+          expiresAt: new Date(verified.exp * 1000).toISOString()
+        },
+        undefined
+      ),
+      corsHeaders
+    );
+  }
+
+  if (action === "completeInvite") {
+    const newPassword = String(payload.password || "");
+    if (newPassword.length < 10) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "BAD_REQUEST", message: "Password must be at least 10 characters long." }),
+        corsHeaders
+      );
+    }
+
+    const supabaseAccessToken = String(payload.supabaseAccessToken || "").trim();
+    const inviteToken = String(payload.inviteToken || "").trim();
+    let verifiedEmail = "";
+
+    if (inviteToken) {
+      const verified = await verifyInviteToken(inviteToken, env);
+      if (!verified) {
+        return jsonReply(
+          200,
+          gatewayEnvelope(false, undefined, { code: "INVALID_INVITE", message: "This invitation link is invalid or expired." }),
+          corsHeaders
+        );
+      }
+      const edgeRes = await callPortalSyncEdge(fetchImpl, env, {
+        action: "complete_invite",
+        inviteId: verified.inviteId,
+        password: newPassword
+      });
+      if (!edgeRes.ok || !edgeRes.data?.email) {
+        return jsonReply(
+          200,
+          gatewayEnvelope(false, undefined, edgeRes.error || { code: "INVALID_INVITE", message: "Unable to complete invitation." }),
+          corsHeaders
+        );
+      }
+      verifiedEmail = String(edgeRes.data.email).toLowerCase();
+    } else if (supabaseAccessToken) {
+      const authUser = await fetchAuthUser(fetchImpl, env, supabaseAccessToken);
+      if (!authUser) {
+        return jsonReply(
+          200,
+          gatewayEnvelope(false, undefined, { code: "INVALID_INVITE", message: "Email invite session is invalid or expired." }),
+          corsHeaders
+        );
+      }
+      const updRes = await fetchImpl(`${base}/auth/v1/user`, {
+        method: "PUT",
+        headers: supabaseHeaders(env, supabaseAccessToken),
+        body: JSON.stringify({ password: newPassword })
+      });
+      if (!updRes.ok) {
+        return jsonReply(
+          200,
+          gatewayEnvelope(false, undefined, { code: "PASSWORD_UPDATE_FAILED", message: "Unable to set password for invited account." }),
+          corsHeaders
+        );
+      }
+      await callPortalSyncEdge(fetchImpl, env, {
+        action: "mark_invite_accepted_by_email",
+        email: authUser.email
+      });
+      verifiedEmail = authUser.email;
+    } else {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "INVALID_INVITE", message: "Missing invitation credentials." }),
+        corsHeaders
+      );
+    }
+
+    // Sign in automatically with the newly set password
+    const authRes = await fetchImpl(`${base}/auth/v1/token?grant_type=password`, {
+      method: "POST",
+      headers: supabaseHeaders(env),
+      body: JSON.stringify({ email: verifiedEmail, password: newPassword })
+    });
+    if (!authRes.ok) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "LOGIN_FAILED", message: "Password was saved, please sign in normally." }),
+        corsHeaders
+      );
+    }
+    const authJson = (await authRes.json()) as {
+      access_token?: string;
+      expires_in?: number;
+      user?: Record<string, unknown>;
+    };
+    const loggedUser = authJson.user ? extractAuthUser(authJson.user) : null;
+    if (!loggedUser || !authJson.access_token) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "FORBIDDEN", message: "Account role is not permitted on this portal." }),
+        corsHeaders
+      );
+    }
+
+    await appendAuditBestEffort(fetchImpl, env, {
+      email: loggedUser.email,
+      role: loggedUser.role,
+      auditAction: "completeInvite",
+      status: "success",
+      meta: "Accepted invitation & set password"
+    });
+    const syncedAt = await fetchSyncStatus(fetchImpl, env, authJson.access_token);
+
+    return jsonReply(
+      200,
+      gatewayEnvelope(
+        true,
+        {
+          token: authJson.access_token,
+          expiresAt: getJwtExpiryIso(authJson.access_token, authJson.expires_in),
+          user: loggedUser
+        },
+        undefined,
+        syncedAt
+      ),
+      corsHeaders
+    );
+  }
+
   if (action === "login") {
     const email = String(payload.email || "").trim().toLowerCase();
     const password = String(payload.password || "");
@@ -719,6 +959,127 @@ export async function handleSupabaseAction(
       meta: `${String(res.data?.mode || "saved")}: ${String(payload.email || "").toLowerCase()} (${targetRole})`
     });
     return jsonReply(200, gatewayEnvelope(true, res.data, undefined), corsHeaders);
+  }
+
+  if (action === "listInvites") {
+    if (!["owner", "admin"].includes(user.role)) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "FORBIDDEN", message: "Only Owner/Admin can view invitations." }),
+        corsHeaders
+      );
+    }
+    const res = await callPortalSyncEdge(fetchImpl, env, { action: "list_invites" });
+    if (!res.ok) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, res.error || { code: "QUERY_FAILED", message: "Failed to load invitations." }),
+        corsHeaders
+      );
+    }
+    return jsonReply(200, gatewayEnvelope(true, { invites: res.data?.invites || [] }, undefined), corsHeaders);
+  }
+
+  if (action === "invitePortalUser") {
+    if (!["owner", "admin"].includes(user.role)) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "FORBIDDEN", message: "Only Owner/Admin can invite users." }),
+        corsHeaders
+      );
+    }
+    const targetRole = String(payload.role || "ops").trim().toLowerCase() as PortalRole;
+    if (!ALLOWED_ROLES.has(targetRole)) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "BAD_REQUEST", message: "Invalid portal role." }),
+        corsHeaders
+      );
+    }
+    if (user.role === "admin" && (targetRole === "owner" || targetRole === "admin")) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "FORBIDDEN", message: "Only the Owner can invite Owner or Admin roles." }),
+        corsHeaders
+      );
+    }
+
+    const res = await callPortalSyncEdge(fetchImpl, env, {
+      action: "create_invite",
+      email: payload.email,
+      displayName: payload.displayName,
+      role: targetRole,
+      driverName: payload.driverName || null,
+      invitedBy: user.email,
+      redirectTo: payload.redirectTo || ""
+    });
+    const invitation = res.data?.invitation as PortalInvitationRecord | undefined;
+    if (!res.ok || !invitation) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, res.error || { code: "INVITE_FAILED", message: "Unable to create invitation." }),
+        corsHeaders
+      );
+    }
+
+    const exp = Math.floor(Date.now() / 1000) + 7 * 86400;
+    const inviteToken = await signInviteToken({ inviteId: invitation.id, email: invitation.email, exp }, env);
+    await appendAuditBestEffort(fetchImpl, env, {
+      email: user.email,
+      role: user.role,
+      auditAction: "invitePortalUser",
+      status: "success",
+      meta: `Invited ${invitation.email} (${targetRole})`
+    });
+
+    return jsonReply(
+      200,
+      gatewayEnvelope(
+        true,
+        {
+          invitation,
+          invitePath: `#/accept-invite?token=${encodeURIComponent(inviteToken)}`,
+          emailSent: Boolean(res.data?.emailSent),
+          emailWarning: (res.data?.emailWarning as string | null | undefined) || null
+        },
+        undefined
+      ),
+      corsHeaders
+    );
+  }
+
+  if (action === "revokeInvite") {
+    if (!["owner", "admin"].includes(user.role)) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "FORBIDDEN", message: "Only Owner/Admin can revoke invitations." }),
+        corsHeaders
+      );
+    }
+    const inviteId = String(payload.inviteId || "").trim();
+    if (!inviteId) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "BAD_REQUEST", message: "inviteId is required." }),
+        corsHeaders
+      );
+    }
+    const res = await callPortalSyncEdge(fetchImpl, env, { action: "revoke_invite", inviteId });
+    if (!res.ok) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, res.error || { code: "REVOKE_FAILED", message: "Unable to revoke invitation." }),
+        corsHeaders
+      );
+    }
+    await appendAuditBestEffort(fetchImpl, env, {
+      email: user.email,
+      role: user.role,
+      auditAction: "revokeInvite",
+      status: "success",
+      meta: `Revoked ${inviteId}`
+    });
+    return jsonReply(200, gatewayEnvelope(true, { revoked: true }, undefined), corsHeaders);
   }
 
   // Sync / Index Rebuild

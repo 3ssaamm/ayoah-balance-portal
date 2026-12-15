@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -8,7 +8,7 @@ import {
   XAxis,
   YAxis
 } from "recharts";
-import { Activity, Clock, Gauge, RotateCcw, SlidersHorizontal, TrendingUp } from "lucide-react";
+import { Activity, Clock, Gauge, Info, TrendingUp } from "lucide-react";
 import type { DispatchDriverEfficiencyRow, DispatchEfficiencyResponse, DispatcherHourRow } from "@shared/types/api";
 import { callPortalApi } from "../api/client";
 import { useAuth } from "../context/AuthContext";
@@ -20,6 +20,56 @@ import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { formatCurrency, formatNumber } from "../utils/format";
 
+function BenchmarkStatCard({
+  label,
+  value,
+  info,
+  highlight = false
+}: {
+  label: string;
+  value: string;
+  info: string;
+  highlight?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="portal-inset relative rounded-xl p-3.5">
+      <div className="flex items-center justify-between gap-1.5">
+        <div className="text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">{label}</div>
+        <button
+          type="button"
+          aria-label={`Explain ${label}`}
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
+            open
+              ? "border-[#D4AF37] bg-[#D4AF37]/20 text-[#856814] dark:text-[#F0DC82]"
+              : "border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--ink-muted)] hover:border-[#D4AF37]/60"
+          }`}
+        >
+          <Info className="h-2.5 w-2.5" />
+        </button>
+      </div>
+      <div
+        className={`font-mono text-lg font-bold mt-1 tabular-nums ${
+          highlight ? "text-[#856814] dark:text-[#F0DC82]" : "text-[var(--ink-primary)]"
+        }`}
+      >
+        {value}
+      </div>
+      {open && (
+        <div
+          role="tooltip"
+          className="mt-2 rounded-lg border border-[#D4AF37]/45 bg-[var(--surface-card)] p-2.5 text-[11px] leading-relaxed text-[var(--ink-primary)] shadow-lg"
+        >
+          {info}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function DispatchEfficiencyPage({ refreshKey }: { refreshKey: number }) {
   const { token } = useAuth();
   const { resolved } = useTheme();
@@ -27,7 +77,6 @@ export function DispatchEfficiencyPage({ refreshKey }: { refreshKey: number }) {
   const [data, setData] = useState<DispatchEfficiencyResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [simulatedOvertime, setSimulatedOvertime] = useState<number>(0);
 
   const load = useCallback(
     async (mk?: string) => {
@@ -41,9 +90,6 @@ export function DispatchEfficiencyPage({ refreshKey }: { refreshKey: number }) {
         );
         if (res.data) {
           setData(res.data);
-          if (res.data.selectedMonth) {
-            setSimulatedOvertime(res.data.selectedMonth.overtimeHours || 0);
-          }
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to load dispatch efficiency analytics.");
@@ -58,39 +104,11 @@ export function DispatchEfficiencyPage({ refreshKey }: { refreshKey: number }) {
     load(selectedMonthKey || undefined);
   }, [load, selectedMonthKey, refreshKey]);
 
-  // Live Interactive Overtime Simulator math (mirrors Dispatch-Efficiency-Ratio/AnalysisBuilder.js)
-  const simulated = useMemo(() => {
-    const m = data?.selectedMonth;
-    if (!m) return null;
-    const totalDispatchHours = Math.max(0, Number((m.standardDispatchHours + simulatedOvertime).toFixed(2)));
-    const fleetDispatchRatio = m.totalDriverHours > 0 ? Number((totalDispatchHours / m.totalDriverHours).toFixed(4)) : 0;
-    const supportMinsPerRoadHour = Number((fleetDispatchRatio * 60).toFixed(2));
-    const driverLeverageRatio = totalDispatchHours > 0 ? Number((m.totalDriverHours / totalDispatchHours).toFixed(2)) : 0;
-
-    const drivers: DispatchDriverEfficiencyRow[] = m.drivers.map((d) => {
-      const alloc = Number((d.driverHours * fleetDispatchRatio).toFixed(2));
-      return {
-        ...d,
-        allocatedDispatchHours: alloc,
-        tripsPerDispatchHour: alloc > 0 ? Number((d.completedTrips / alloc).toFixed(2)) : 0
-      };
-    });
-
-    return {
-      ...m,
-      overtimeHours: simulatedOvertime,
-      totalDispatchHours,
-      fleetDispatchRatio,
-      supportMinsPerRoadHour,
-      driverLeverageRatio,
-      drivers
-    };
-  }, [data?.selectedMonth, simulatedOvertime]);
-
   if (loading && !data) return <PageSkeleton />;
   if (error && !data) return <ErrorBanner message={error} onRetry={() => load(selectedMonthKey)} />;
   if (!data) return null;
 
+  const m = data.selectedMonth;
   const perf = data.performanceKpis;
   const gridStroke = resolved === "dark" ? "rgba(241,241,241,0.09)" : "rgba(44,51,59,0.09)";
   const tickColor = resolved === "dark" ? "#B8C0CC" : "#556272";
@@ -115,24 +133,22 @@ export function DispatchEfficiencyPage({ refreshKey }: { refreshKey: number }) {
     { key: "src", header: "Source", render: (r) => <StatusBadge tone={r.source === "Timesheet" ? "emerald" : "gold"}>{r.source}</StatusBadge> }
   ];
 
-  const isSimModified = Boolean(data.selectedMonth && Math.abs(simulatedOvertime - (data.selectedMonth.overtimeHours || 0)) > 0.01);
-
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--ink-primary)]">
-            Dispatch Efficiency & Performance KPIs
+            Dispatch Efficiency &amp; Performance KPIs
           </h1>
           <p className="text-xs sm:text-sm text-[var(--ink-muted)] mt-0.5">
-            Calendar-accurate 20h dispatch coverage, labor leverage ratios & 6-month fleet benchmarks
+            Actual dispatcher timesheet coverage, labor leverage ratios &amp; rolling fleet benchmarks
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {simulated && (
-            <StatusBadge tone={simulated.laborSource === "timesheet" ? "emerald" : "gold"}>
-              {simulated.laborSource === "timesheet" ? "Timesheet Labor" : "Calendar Schedule"}
+          {m && (
+            <StatusBadge tone={m.laborSource === "timesheet" ? "emerald" : "gold"}>
+              {m.laborSource === "timesheet" ? "Timesheet Labor" : "Calendar Schedule"}
             </StatusBadge>
           )}
           <select
@@ -141,9 +157,9 @@ export function DispatchEfficiencyPage({ refreshKey }: { refreshKey: number }) {
             onChange={(e) => setSelectedMonthKey(e.target.value)}
             className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 py-2 text-xs font-medium text-[var(--ink-primary)] min-h-[40px]"
           >
-            {data.availableMonths.map((m) => (
-              <option key={m.monthKey} value={m.monthKey}>
-                {m.label}
+            {data.availableMonths.map((mo) => (
+              <option key={mo.monthKey} value={mo.monthKey}>
+                {mo.label}
               </option>
             ))}
           </select>
@@ -152,109 +168,65 @@ export function DispatchEfficiencyPage({ refreshKey }: { refreshKey: number }) {
 
       {error && <ErrorBanner message={error} onRetry={() => load(selectedMonthKey)} />}
 
-      {simulated ? (
+      {m ? (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <KpiCard
               label="Fleet Dispatch Ratio"
-              value={`${(simulated.fleetDispatchRatio * 100).toFixed(1)}%`}
-              sublabel={`${formatNumber(simulated.totalDispatchHours, 1)} disp hrs / ${formatNumber(simulated.totalDriverHours, 1)} road hrs`}
+              value={`${(m.fleetDispatchRatio * 100).toFixed(1)}%`}
+              sublabel={`${formatNumber(m.totalDispatchHours, 1)} disp hrs / ${formatNumber(m.totalDriverHours, 1)} road hrs`}
               icon={<Gauge className="h-4 w-4" />}
+              info="How much dispatch time is spent compared to total driver road hours. Formula: Total Dispatch Hours ÷ Total Driver Road Hours. Lower % means less dispatch overhead per road hour."
               accent
             />
             <KpiCard
               label="Support Mins / Road Hour"
-              value={`${simulated.supportMinsPerRoadHour.toFixed(1)} min`}
+              value={`${m.supportMinsPerRoadHour.toFixed(1)} min`}
               sublabel="Dispatch overhead per 1 driver road hour"
               icon={<Clock className="h-4 w-4" />}
+              info="Average minutes of dispatcher support behind every 1 hour a driver is on the road. Formula: Fleet Dispatch Ratio × 60."
               accent
             />
             <KpiCard
               label="Driver Leverage Ratio"
-              value={`${simulated.driverLeverageRatio.toFixed(2)}×`}
+              value={`${m.driverLeverageRatio.toFixed(2)}×`}
               sublabel="Active road hours generated per 1 dispatch hr"
               icon={<TrendingUp className="h-4 w-4" />}
+              info="How many driver road hours are supported by every 1 hour of dispatcher work. Formula: Total Driver Road Hours ÷ Total Dispatch Hours. Higher is more efficient."
             />
             <KpiCard
               label="Est. Concurrent Cars"
-              value={simulated.estConcurrentCars.toFixed(2)}
-              sublabel={`Across ${simulated.operatingWindowHours}h window (${simulated.daysInMonth} days)`}
+              value={m.estConcurrentCars.toFixed(2)}
+              sublabel={`Across ${m.operatingWindowHours}h window (${m.daysInMonth} days)`}
               icon={<Activity className="h-4 w-4" />}
+              info={`Average number of cars actively running at the same time during your ${m.operatingWindowHours}-hour daily operating window. Formula: Total Road Hours ÷ (${m.daysInMonth} days × ${m.operatingWindowHours}h).`}
             />
             <KpiCard
               label="Live Cars / Dispatcher"
-              value={simulated.liveCarsPerDispatcher.toFixed(2)}
-              sublabel={`Normalized to ${simulated.avgConcurrentDispatchers} avg concurrent staff`}
+              value={m.liveCarsPerDispatcher.toFixed(2)}
+              sublabel={`Normalized to ${m.avgConcurrentDispatchers} avg concurrent staff`}
+              info={`Estimated number of active cars managed simultaneously per on-duty dispatcher. Formula: Est. Concurrent Cars ÷ ${m.avgConcurrentDispatchers} avg concurrent dispatchers.`}
             />
             <KpiCard
               label="Total Dispatch Hours"
-              value={`${formatNumber(simulated.totalDispatchHours, 1)} hrs`}
-              sublabel={`Base ${formatNumber(simulated.standardDispatchHours, 1)}h + OT ${formatNumber(simulated.overtimeHours, 1)}h`}
+              value={`${formatNumber(m.totalDispatchHours, 1)} hrs`}
+              sublabel={`Base ${formatNumber(m.standardDispatchHours, 1)}h + OT ${formatNumber(m.overtimeHours, 1)}h`}
+              info="Actual combined regular working hours plus overtime hours for dispatch staff in this month (including Nour's 6h/day, 5d/week estimate)."
             />
           </div>
 
-          {/* Interactive Overtime Simulator */}
-          <div className="portal-card p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#856814] dark:text-[#D4AF37]">
-                  <SlidersHorizontal className="h-3.5 w-3.5" />
-                  Interactive Overtime / Adjustment Simulator
-                </div>
-                <p className="text-xs text-[var(--ink-muted)]">
-                  Test what-if overtime hours for {simulated.label} (non-destructive live preview; does not alter Google Sheets).
-                </p>
-              </div>
-              {isSimModified && (
-                <button
-                  type="button"
-                  onClick={() => setSimulatedOvertime(data.selectedMonth?.overtimeHours || 0)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#D4AF37]/50 self-start"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Reset to Sheet ({data.selectedMonth?.overtimeHours || 0}h)
-                </button>
-              )}
-            </div>
-
-            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-              <input
-                aria-label="Simulate overtime hours"
-                type="range"
-                min={-40}
-                max={120}
-                step={1}
-                value={simulatedOvertime}
-                onChange={(e) => setSimulatedOvertime(Number(e.target.value))}
-                className="flex-1 accent-[#D4AF37]"
-              />
-              <div className="flex items-center gap-2">
-                <label htmlFor="sim-ot-input" className="text-xs font-medium text-[var(--ink-muted)]">
-                  OT Hours:
-                </label>
-                <input
-                  id="sim-ot-input"
-                  type="number"
-                  value={simulatedOvertime}
-                  onChange={(e) => setSimulatedOvertime(Number(e.target.value || 0))}
-                  className="w-24 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-1.5 text-right font-mono text-xs text-[var(--ink-primary)]"
-                />
-              </div>
-            </div>
-          </div>
-
-          {simulated.dispatcherBreakdown && simulated.dispatcherBreakdown.length > 0 && (
+          {m.dispatcherBreakdown && m.dispatcherBreakdown.length > 0 && (
             <DataTable
-              title={`Dispatcher Hours Breakdown (${simulated.label})`}
-              rows={simulated.dispatcherBreakdown}
+              title={`Dispatcher Hours Breakdown (${m.label})`}
+              rows={m.dispatcherBreakdown}
               columns={dispatcherCols}
               rowKey={(r) => r.name}
             />
           )}
 
           <DataTable
-            title={`Driver Allocation & Efficiency (${simulated.label})`}
-            rows={simulated.drivers}
+            title={`Driver Allocation & Efficiency (${m.label})`}
+            rows={m.drivers}
             columns={driverCols}
             rowKey={(r) => r.driverName}
           />
@@ -265,7 +237,7 @@ export function DispatchEfficiencyPage({ refreshKey }: { refreshKey: number }) {
         </div>
       )}
 
-      {/* 6-Month Rolling Performance KPIs (Performance-Reports parity) */}
+      {/* Rolling Performance KPIs (Performance-Reports parity) */}
       <div className="portal-card p-5 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
@@ -273,7 +245,7 @@ export function DispatchEfficiencyPage({ refreshKey }: { refreshKey: number }) {
               Rolling {perf.monthsAnalyzed}-Month Performance Benchmarks
             </h2>
             <p className="text-xs text-[var(--ink-muted)]">
-              MoM gross growth, weekly & daily earning pace, and driver $/hr density
+              MoM gross growth, weekly &amp; daily earning pace, and driver $/hr density
             </p>
           </div>
           {perf.latestMomGrowthPct !== null && (
@@ -285,30 +257,27 @@ export function DispatchEfficiencyPage({ refreshKey }: { refreshKey: number }) {
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="portal-inset rounded-xl p-3.5">
-            <div className="text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">Avg Weekly Gross</div>
-            <div className="font-mono text-lg font-bold text-[var(--ink-primary)] mt-1 tabular-nums">
-              {formatCurrency(perf.avgWeeklyGross)}
-            </div>
-          </div>
-          <div className="portal-inset rounded-xl p-3.5">
-            <div className="text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">Avg Daily Gross</div>
-            <div className="font-mono text-lg font-bold text-[var(--ink-primary)] mt-1 tabular-nums">
-              {formatCurrency(perf.avgDailyGross)}
-            </div>
-          </div>
-          <div className="portal-inset rounded-xl p-3.5">
-            <div className="text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">Driver Avg $/Hr</div>
-            <div className="font-mono text-lg font-bold text-[#856814] dark:text-[#F0DC82] mt-1 tabular-nums">
-              {formatCurrency(perf.driverAvgHourlyGross)}/hr
-            </div>
-          </div>
-          <div className="portal-inset rounded-xl p-3.5">
-            <div className="text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">Trips / Driver Hr</div>
-            <div className="font-mono text-lg font-bold text-[var(--ink-primary)] mt-1 tabular-nums">
-              {perf.tripsPerDriverHour.toFixed(2)}
-            </div>
-          </div>
+          <BenchmarkStatCard
+            label="Avg Weekly Gross"
+            value={formatCurrency(perf.avgWeeklyGross)}
+            info="Average total fleet gross fare earned per active week across the most recent analyzed month."
+          />
+          <BenchmarkStatCard
+            label="Avg Daily Gross"
+            value={formatCurrency(perf.avgDailyGross)}
+            info="Average total fleet gross fare per active operating day in the latest analyzed month."
+          />
+          <BenchmarkStatCard
+            label="Driver Avg $/Hr"
+            value={`${formatCurrency(perf.driverAvgHourlyGross)}/hr`}
+            info="Average gross fare earned per 1 driver road hour. Formula: Monthly Gross Fare ÷ Total Driver Road Hours."
+            highlight
+          />
+          <BenchmarkStatCard
+            label="Trips / Driver Hr"
+            value={perf.tripsPerDriverHour.toFixed(2)}
+            info="Average completed trips per 1 driver road hour. Formula: Total Monthly Trips ÷ Total Driver Road Hours."
+          />
         </div>
 
         {perf.series.length > 0 && (

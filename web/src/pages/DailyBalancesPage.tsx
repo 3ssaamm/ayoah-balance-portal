@@ -1,19 +1,35 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowDownUp, Calendar, Download, Search } from "lucide-react";
 import type { DailyBalanceMonthResponse, DailyBalanceRow } from "@shared/types/api";
 import { callPortalApi } from "../api/client";
 import { useAuth } from "../context/AuthContext";
-import { DataTable, type DataTableColumn } from "../components/ui/DataTable";
 import { KpiCard } from "../components/ui/KpiCard";
 import { PageSkeleton } from "../components/ui/Skeleton";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
-import { StatusBadge } from "../components/ui/StatusBadge";
-import { formatCurrency, formatIsoShort, formatNumber } from "../utils/format";
+import {
+  downloadCsv,
+  formatCurrency,
+  formatIsoWithWeekday,
+  formatNumber
+} from "../utils/format";
+
+interface DailyGroup {
+  isoDate: string;
+  displayDate: string;
+  rows: DailyBalanceRow[];
+  gross: number;
+  cash: number;
+  balance: number;
+  trips: number;
+  hours: number;
+}
 
 export function DailyBalancesPage({ refreshKey }: { refreshKey: number }) {
   const { token } = useAuth();
   const [selectedMonth, setSelectedMonth] = useState<string>("");
   const [selectedDriver, setSelectedDriver] = useState<string>("ALL");
-  const [onlyAnomalies, setOnlyAnomalies] = useState(false);
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
   const [data, setData] = useState<DailyBalanceMonthResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -46,143 +62,110 @@ export function DailyBalancesPage({ refreshKey }: { refreshKey: number }) {
 
   const filteredRows = useMemo(() => {
     if (!data) return [];
+    const q = searchQuery.trim().toLowerCase();
     return data.rows.filter((r) => {
       if (selectedDriver !== "ALL" && r.driver !== selectedDriver) return false;
-      if (onlyAnomalies && r.anomalies.length === 0) return false;
+      if (q) {
+        const dayDisplay = formatIsoWithWeekday(r.isoDate).toLowerCase();
+        if (
+          !r.driver.toLowerCase().includes(q) &&
+          !r.isoDate.toLowerCase().includes(q) &&
+          !dayDisplay.includes(q)
+        ) {
+          return false;
+        }
+      }
       return true;
     });
-  }, [data, selectedDriver, onlyAnomalies]);
+  }, [data, selectedDriver, searchQuery]);
 
   const filteredTotals = useMemo(() => {
-    let gross = 0, cash = 0, bal = 0, trips = 0, hours = 0, anomalies = 0;
+    let gross = 0;
+    let cash = 0;
+    let bal = 0;
+    let trips = 0;
+    let hours = 0;
     for (const r of filteredRows) {
       gross += r.grossFare;
       cash += r.cash;
       bal += r.balance;
       trips += r.trips;
       hours += r.hours;
-      if (r.anomalies.length > 0) anomalies++;
     }
-    return { gross, cash, bal, trips, hours, anomalies };
+    return { gross, cash, bal, trips, hours };
   }, [filteredRows]);
+
+  const dayGroups: DailyGroup[] = useMemo(() => {
+    const map = new Map<string, DailyGroup>();
+    for (const row of filteredRows) {
+      let group = map.get(row.isoDate);
+      if (!group) {
+        group = {
+          isoDate: row.isoDate,
+          displayDate: formatIsoWithWeekday(row.isoDate),
+          rows: [],
+          gross: 0,
+          cash: 0,
+          balance: 0,
+          trips: 0,
+          hours: 0
+        };
+        map.set(row.isoDate, group);
+      }
+      group.rows.push(row);
+      group.gross += row.grossFare;
+      group.cash += row.cash;
+      group.balance += row.balance;
+      group.trips += row.trips;
+      group.hours += row.hours;
+    }
+
+    const groups = Array.from(map.values()).sort((a, b) =>
+      sortOrder === "desc" ? b.isoDate.localeCompare(a.isoDate) : a.isoDate.localeCompare(b.isoDate)
+    );
+    for (const g of groups) {
+      g.rows.sort((a, b) => a.driver.localeCompare(b.driver));
+    }
+    return groups;
+  }, [filteredRows, sortOrder]);
 
   if (loading && !data) return <PageSkeleton />;
   if (error && !data) return <ErrorBanner message={error} onRetry={() => load(selectedMonth || undefined)} />;
   if (!data) return null;
 
-  const columns: DataTableColumn<DailyBalanceRow>[] = [
-    {
-      key: "isoDate",
-      header: "Date",
-      sortValue: (r) => r.isoDate,
-      csvValue: (r) => r.isoDate,
-      render: (r) => <span className="font-medium text-[var(--ink-primary)]">{formatIsoShort(r.isoDate)}</span>
-    },
-    {
-      key: "driver",
-      header: "Driver",
-      sortValue: (r) => r.driver,
-      csvValue: (r) => r.driver,
-      render: (r) => <span className="font-medium text-[var(--ink-primary)]">{r.driver}</span>
-    },
-    {
-      key: "grossFare",
-      header: "Gross Fare",
-      align: "right",
-      sortValue: (r) => r.grossFare,
-      csvValue: (r) => r.grossFare,
-      render: (r) => <span className="font-mono tabular-nums">{formatCurrency(r.grossFare)}</span>
-    },
-    {
-      key: "hours",
-      header: "Hours",
-      align: "right",
-      sortValue: (r) => r.hours,
-      csvValue: (r) => r.hours,
-      render: (r) => <span className="font-mono tabular-nums">{formatNumber(r.hours, 1)}</span>
-    },
-    {
-      key: "avgHr",
-      header: "Avg/Hr",
-      align: "right",
-      sortValue: (r) => r.driverAvgPerHour,
-      csvValue: (r) => r.driverAvgPerHour,
-      render: (r) => <span className="font-mono tabular-nums text-[var(--ink-muted)]">{formatCurrency(r.driverAvgPerHour)}</span>
-    },
-    {
-      key: "cph",
-      header: "CPH",
-      align: "right",
-      sortValue: (r) => r.cph,
-      csvValue: (r) => r.cph,
-      render: (r) => <span className="font-mono tabular-nums text-[var(--ink-muted)]">{formatNumber(r.cph, 2)}</span>
-    },
-    {
-      key: "trips",
-      header: "Trips",
-      align: "right",
-      sortValue: (r) => r.trips,
-      csvValue: (r) => r.trips,
-      render: (r) => <span className="font-mono tabular-nums">{r.trips}</span>
-    },
-    {
-      key: "cash",
-      header: "Cash",
-      align: "right",
-      sortValue: (r) => r.cash,
-      csvValue: (r) => r.cash,
-      render: (r) => <span className="font-mono tabular-nums">{formatCurrency(r.cash)}</span>
-    },
-    {
-      key: "tolls",
-      header: "Tolls",
-      align: "right",
-      sortValue: (r) => r.tolls,
-      csvValue: (r) => r.tolls,
-      render: (r) => <span className="font-mono tabular-nums">{formatCurrency(r.tolls)}</span>
-    },
-    {
-      key: "creditDebit",
-      header: "Credit/Debit",
-      align: "right",
-      sortValue: (r) => r.creditDebit,
-      csvValue: (r) => r.creditDebit,
-      render: (r) => <span className="font-mono tabular-nums">{formatCurrency(r.creditDebit)}</span>
-    },
-    {
-      key: "balance",
-      header: "Balance",
-      align: "right",
-      sortValue: (r) => r.balance,
-      csvValue: (r) => r.balance,
-      render: (r) => (
-        <span
-          className={`font-mono font-semibold tabular-nums ${
-            r.balance < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"
-          }`}
-        >
-          {formatCurrency(r.balance)}
-        </span>
-      )
-    },
-    {
-      key: "flags",
-      header: "Flags",
-      csvValue: (r) => r.anomalies.join("; "),
-      render: (r) =>
-        r.anomalies.length === 0 ? (
-          <StatusBadge tone="slate">OK</StatusBadge>
-        ) : (
-          <div className="flex flex-wrap gap-1">
-            {r.anomalies.map((a) => (
-              <StatusBadge key={a} tone={a === "NEGATIVE_BALANCE" ? "rose" : "amber"}>
-                {a === "NEGATIVE_BALANCE" ? "Neg Bal" : a === "HIGH_CASH_RATIO" ? "High Cash" : "0 Trips"}
-              </StatusBadge>
-            ))}
-          </div>
-        )
-    }
-  ];
+  const handleExportCsv = () => {
+    const headers = [
+      "Date",
+      "Day",
+      "Driver",
+      "Gross Fare",
+      "Hours",
+      "Avg/Hr",
+      "CPH",
+      "Trips",
+      "Cash",
+      "Tolls",
+      "Credit/Debit",
+      "Balance"
+    ];
+    const csvRows = dayGroups.flatMap((g) =>
+      g.rows.map((r) => [
+        r.isoDate,
+        g.displayDate,
+        r.driver,
+        r.grossFare,
+        r.hours,
+        r.driverAvgPerHour,
+        r.cph,
+        r.trips,
+        r.cash,
+        r.tolls,
+        r.creditDebit,
+        r.balance
+      ])
+    );
+    downloadCsv(`ayoah-daily-balance-${data.month.monthKey}.csv`, headers, csvRows);
+  };
 
   return (
     <div className="space-y-6">
@@ -192,7 +175,7 @@ export function DailyBalancesPage({ refreshKey }: { refreshKey: number }) {
             Monthly Daily Balances
           </h1>
           <p className="text-xs sm:text-sm text-[var(--ink-muted)] mt-0.5">
-            Pillar A · Strictly isolated to Columns A–K (Summary tab).
+            Pillar A · Daily driver performance grouped by operating day
           </p>
         </div>
 
@@ -223,18 +206,6 @@ export function DailyBalancesPage({ refreshKey }: { refreshKey: number }) {
               </option>
             ))}
           </select>
-
-          <button
-            type="button"
-            onClick={() => setOnlyAnomalies((v) => !v)}
-            className={`rounded-xl border px-3 py-2 text-xs font-semibold min-h-[42px] transition-colors ${
-              onlyAnomalies
-                ? "border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                : "border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--ink-secondary)]"
-            }`}
-          >
-            Anomalies Only ({data.totals.anomalyCount})
-          </button>
         </div>
       </div>
 
@@ -247,20 +218,151 @@ export function DailyBalancesPage({ refreshKey }: { refreshKey: number }) {
         <KpiCard
           label="Trips & Hours"
           value={`${formatNumber(filteredTotals.trips)}`}
-          sublabel={`${formatNumber(filteredTotals.hours, 1)} hrs · ${filteredTotals.anomalies} flagged`}
+          sublabel={`${formatNumber(filteredTotals.hours, 1)} driving hours`}
         />
       </div>
 
-      <DataTable
-        title={`${data.month.label} — Daily Ledger`}
-        subtitle={`${filteredRows.length} records shown`}
-        rows={filteredRows}
-        columns={columns}
-        rowKey={(r, i) => `${r.isoDate}_${r.driver}_${i}`}
-        searchPlaceholder="Search driver or date..."
-        searchFilter={(r, q) => r.driver.toLowerCase().includes(q) || r.isoDate.includes(q)}
-        csvFilename={`ayoah-daily-balance-${data.month.monthKey}.csv`}
-      />
+      <div className="portal-card overflow-hidden">
+        <div className="p-4 sm:p-5 border-b border-[var(--border-subtle)] flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-semibold text-[var(--ink-primary)]">
+              {data.month.label} — Daily Ledger
+            </h3>
+            <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+              {dayGroups.length} operating {dayGroups.length === 1 ? "day" : "days"} · {filteredRows.length} driver shifts
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 sm:flex-initial min-w-[200px]">
+              <Search className="h-4 w-4 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search driver or day..."
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] pl-9 pr-3 py-2 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[#D4AF37] min-h-[40px]"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setSortOrder((o) => (o === "desc" ? "asc" : "desc"))}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-2 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#D4AF37]/60 min-h-[40px]"
+            >
+              <ArrowDownUp className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />
+              {sortOrder === "desc" ? "Newest First" : "Oldest First"}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-2 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#D4AF37]/60 min-h-[40px]"
+            >
+              <Download className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />
+              Export CSV
+            </button>
+          </div>
+        </div>
+
+        <div className="w-full overflow-x-auto">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-[var(--border-subtle)] bg-[var(--surface-inset)] text-xs uppercase tracking-wider text-[var(--ink-muted)]">
+                <th className="px-3.5 py-3 font-semibold whitespace-nowrap text-left">Driver</th>
+                <th className="px-3.5 py-3 font-semibold whitespace-nowrap text-right">Gross Fare</th>
+                <th className="px-3.5 py-3 font-semibold whitespace-nowrap text-right">Hours</th>
+                <th className="px-3.5 py-3 font-semibold whitespace-nowrap text-right">Avg/Hr</th>
+                <th className="px-3.5 py-3 font-semibold whitespace-nowrap text-right">CPH</th>
+                <th className="px-3.5 py-3 font-semibold whitespace-nowrap text-right">Trips</th>
+                <th className="px-3.5 py-3 font-semibold whitespace-nowrap text-right">Cash</th>
+                <th className="px-3.5 py-3 font-semibold whitespace-nowrap text-right">Tolls</th>
+                <th className="px-3.5 py-3 font-semibold whitespace-nowrap text-right">Credit/Debit</th>
+                <th className="px-3.5 py-3 font-semibold whitespace-nowrap text-right">Balance</th>
+              </tr>
+            </thead>
+            <tbody>
+              {dayGroups.length === 0 ? (
+                <tr>
+                  <td colSpan={10} className="px-4 py-8 text-center text-sm text-[var(--ink-muted)]">
+                    No matching records found.
+                  </td>
+                </tr>
+              ) : (
+                dayGroups.map((group) => (
+                  <Fragment key={group.isoDate}>
+                    <tr className="bg-[#D4AF37]/10 border-y border-[#D4AF37]/30">
+                      <td colSpan={10} className="px-3.5 py-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="inline-flex items-center gap-2">
+                            <Calendar className="h-3.5 w-3.5 text-[#856814] dark:text-[#F0DC82]" />
+                            <span className="font-semibold text-xs sm:text-sm text-[var(--ink-primary)]">
+                              {group.displayDate}
+                            </span>
+                            <span className="rounded-full bg-[var(--surface-card)] border border-[var(--border-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-muted)]">
+                              {group.rows.length} {group.rows.length === 1 ? "driver" : "drivers"}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono tabular-nums text-[var(--ink-secondary)]">
+                            <span>Gross: <strong className="text-[var(--ink-primary)]">{formatCurrency(group.gross)}</strong></span>
+                            <span>Cash: <strong>{formatCurrency(group.cash)}</strong></span>
+                            <span>
+                              Balance:{" "}
+                              <strong className={group.balance < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}>
+                                {formatCurrency(group.balance)}
+                              </strong>
+                            </span>
+                            <span>{formatNumber(group.trips)} trips</span>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                    {group.rows.map((r, idx) => (
+                      <tr
+                        key={`${group.isoDate}_${r.driver}_${idx}`}
+                        className="border-b border-[var(--border-subtle)] hover:bg-[#D4AF37]/[0.05] transition-colors"
+                      >
+                        <td className="px-3.5 py-2.5 pl-5 border-l-2 border-[#D4AF37]/50 font-medium text-[var(--ink-primary)] whitespace-nowrap">
+                          {r.driver}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatCurrency(r.grossFare)}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatNumber(r.hours, 1)}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-mono tabular-nums text-[var(--ink-muted)] whitespace-nowrap">
+                          {formatCurrency(r.driverAvgPerHour)}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-mono tabular-nums text-[var(--ink-muted)] whitespace-nowrap">
+                          {formatNumber(r.cph, 2)}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                          {r.trips}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatCurrency(r.cash)}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatCurrency(r.tolls)}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatCurrency(r.creditDebit)}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-mono font-semibold tabular-nums whitespace-nowrap">
+                          <span className={r.balance < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}>
+                            {formatCurrency(r.balance)}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </Fragment>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   );
 }

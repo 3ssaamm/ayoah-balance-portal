@@ -1,5 +1,5 @@
-import React from "react";
-import { ArrowDownRight, ArrowUpRight } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { ArrowDownRight, ArrowUpRight, Info } from "lucide-react";
 
 interface KpiCardProps {
   label: string;
@@ -8,18 +8,59 @@ interface KpiCardProps {
   deltaPct?: number | null;
   icon?: React.ReactNode;
   accent?: boolean;
+  info?: string;
 }
 
-export function KpiCard({ label, value, sublabel, deltaPct, icon, accent = false }: KpiCardProps) {
+export function KpiCard({ label, value, sublabel, deltaPct, icon, accent = false, info }: KpiCardProps) {
   const hasDelta = deltaPct !== null && deltaPct !== undefined && !isNaN(deltaPct);
   const isPositive = hasDelta && deltaPct >= 0;
+  const [infoOpen, setInfoOpen] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!infoOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (cardRef.current && !cardRef.current.contains(e.target as Node)) {
+        setInfoOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setInfoOpen(false);
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [infoOpen]);
 
   return (
-    <div className="portal-card portal-card-interactive p-4 sm:p-5 flex flex-col justify-between gap-3">
+    <div ref={cardRef} className="portal-card portal-card-interactive relative p-4 sm:p-5 flex flex-col justify-between gap-3">
       <div className="flex items-start justify-between gap-2">
-        <span className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-          {label}
-        </span>
+        <div className="inline-flex items-center gap-1.5 min-w-0">
+          <span className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+            {label}
+          </span>
+          {info && (
+            <button
+              type="button"
+              aria-label={`Explain ${label}`}
+              aria-expanded={infoOpen}
+              onClick={(e) => {
+                e.stopPropagation();
+                setInfoOpen((v) => !v);
+              }}
+              className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                infoOpen
+                  ? "border-[#D4AF37] bg-[#D4AF37]/20 text-[#856814] dark:text-[#F0DC82]"
+                  : "border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--ink-muted)] hover:border-[#D4AF37]/60 hover:text-[#856814] dark:hover:text-[#F0DC82]"
+              }`}
+            >
+              <Info className="h-3 w-3" />
+            </button>
+          )}
+        </div>
         {icon && (
           <span
             className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
@@ -32,6 +73,15 @@ export function KpiCard({ label, value, sublabel, deltaPct, icon, accent = false
           </span>
         )}
       </div>
+
+      {info && infoOpen && (
+        <div
+          role="tooltip"
+          className="absolute left-3 right-3 top-12 z-30 rounded-xl border border-[#D4AF37]/50 bg-[var(--surface-card)] p-3 text-xs leading-relaxed text-[var(--ink-primary)] shadow-xl"
+        >
+          {info}
+        </div>
+      )}
 
       <div className="flex items-baseline justify-between gap-2 flex-wrap">
         <div

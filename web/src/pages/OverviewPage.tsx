@@ -10,7 +10,8 @@ import {
   XAxis,
   YAxis
 } from "recharts";
-import { Banknote, Car, Clock, Coins, CreditCard, TrendingUp, Users } from "lucide-react";
+import { ArrowRight, Banknote, Car, Clock, Coins, CreditCard, TrendingUp, Users } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import type { FleetOverviewResponse, RollupPoint } from "@shared/types/api";
 import { callPortalApi } from "../api/client";
 import { useAuth } from "../context/AuthContext";
@@ -19,13 +20,14 @@ import { KpiCard } from "../components/ui/KpiCard";
 import { PageSkeleton } from "../components/ui/Skeleton";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { StatusBadge } from "../components/ui/StatusBadge";
-import { formatCurrency, formatIsoShort, formatNumber } from "../utils/format";
+import { formatCurrency, formatIsoShort, formatNumber, formatWeekDisplayLabel } from "../utils/format";
 
 type SeriesGrain = "daily" | "monthly" | "yearly";
 
 export function OverviewPage({ refreshKey }: { refreshKey: number }) {
-  const { token } = useAuth();
+  const { token, hasRole } = useAuth();
   const { resolved } = useTheme();
+  const navigate = useNavigate();
   const [data, setData] = useState<FleetOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -197,59 +199,85 @@ export function OverviewPage({ refreshKey }: { refreshKey: number }) {
         </div>
 
         {/* Latest Weekly Payroll Snapshot */}
-        <div className="portal-card p-5 flex flex-col justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[#856814] dark:text-[#D4AF37]">
-                Latest Weekly Payroll
-              </span>
-              <Clock className="h-4 w-4 text-[var(--ink-muted)]" />
-            </div>
-            <h2 className="text-lg font-bold text-[var(--ink-primary)]">
-              {activeWeekSnapshot ? activeWeekSnapshot.label : "No Weekly Sheet Indexed"}
-            </h2>
-          </div>
-
-          {activeWeekSnapshot ? (
-            <div className="space-y-3 text-sm">
-              <div className="portal-inset rounded-xl p-3.5 space-y-2">
-                <div className="flex justify-between">
-                  <span className="text-[var(--ink-muted)]">Active Drivers</span>
-                  <span className="font-mono font-semibold tabular-nums">{activeWeekSnapshot.driverCount}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-[var(--ink-muted)]">Weekly Gross Fare</span>
-                  <span className="font-mono font-semibold tabular-nums">{formatCurrency(activeWeekSnapshot.totalGrossFare)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-[var(--ink-muted)]">Company Fee</span>
-                  <span className="font-mono font-semibold tabular-nums text-[#856814] dark:text-[#F0DC82]">
-                    {formatCurrency(activeWeekSnapshot.totalCompanyFee)}
+        {(() => {
+          const canOpenPayroll = hasRole(["owner", "admin", "ops"]);
+          const snapshotBody = (
+            <>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-[#856814] dark:text-[#D4AF37]">
+                    Latest Weekly Payroll
                   </span>
+                  <Clock className="h-4 w-4 text-[var(--ink-muted)]" />
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-[var(--ink-muted)]">Loan Repayments</span>
-                  <span className="font-mono font-semibold tabular-nums">{formatCurrency(activeWeekSnapshot.totalLoanDeductions)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-[var(--ink-muted)]">Advances + 3% Fees</span>
-                  <span className="font-mono font-semibold tabular-nums">{formatCurrency(activeWeekSnapshot.totalAdvances)}</span>
-                </div>
+                <h2 className="text-lg font-bold text-[var(--ink-primary)]">
+                  {activeWeekSnapshot ? formatWeekDisplayLabel(activeWeekSnapshot) : "No Weekly Sheet Indexed"}
+                </h2>
               </div>
 
-              <div className="rounded-xl border border-[#D4AF37]/45 bg-[#D4AF37]/12 p-3.5 flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-[#856814] dark:text-[#F0DC82]">
-                  Total Driver Payout
-                </span>
-                <span className="font-mono text-lg font-bold tabular-nums text-[#856814] dark:text-[#F0DC82]">
-                  {formatCurrency(activeWeekSnapshot.totalDriverBalance)}
-                </span>
-              </div>
-            </div>
+              {activeWeekSnapshot ? (
+                <div className="space-y-3 text-sm">
+                  <div className="portal-inset rounded-xl p-3.5 space-y-2">
+                    <div className="flex justify-between">
+                      <span className="text-[var(--ink-muted)]">Active Drivers</span>
+                      <span className="font-mono font-semibold tabular-nums">{activeWeekSnapshot.driverCount}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[var(--ink-muted)]">Weekly Gross Fare</span>
+                      <span className="font-mono font-semibold tabular-nums">{formatCurrency(activeWeekSnapshot.totalGrossFare)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[var(--ink-muted)]">Company Fee</span>
+                      <span className="font-mono font-semibold tabular-nums text-[#856814] dark:text-[#F0DC82]">
+                        {formatCurrency(activeWeekSnapshot.totalCompanyFee)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[var(--ink-muted)]">Loan Repayments</span>
+                      <span className="font-mono font-semibold tabular-nums">{formatCurrency(activeWeekSnapshot.totalLoanDeductions)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[var(--ink-muted)]">Advances + 3% Fees</span>
+                      <span className="font-mono font-semibold tabular-nums">{formatCurrency(activeWeekSnapshot.totalAdvances)}</span>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-[#D4AF37]/45 bg-[#D4AF37]/12 p-3.5 flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-[#856814] dark:text-[#F0DC82] whitespace-nowrap">
+                      Total Driver Payout
+                    </span>
+                    <span className="font-mono text-lg font-bold tabular-nums text-[#856814] dark:text-[#F0DC82]">
+                      {formatCurrency(activeWeekSnapshot.totalDriverBalance)}
+                    </span>
+                  </div>
+
+                  {canOpenPayroll && (
+                    <div className="flex items-center justify-end gap-1.5 text-xs font-semibold text-[#856814] dark:text-[#F0DC82] pt-0.5">
+                      <span>View Weekly Payroll</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-sm text-[var(--ink-muted)]">Run DriveIndex sync in System Health to load weekly payrolls.</p>
+              )}
+            </>
+          );
+
+          return canOpenPayroll ? (
+            <button
+              type="button"
+              onClick={() => navigate("/payroll")}
+              className="portal-card portal-card-interactive p-5 flex flex-col justify-between gap-4 text-left w-full cursor-pointer hover:border-[#D4AF37]/65 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/50 transition-all"
+            >
+              {snapshotBody}
+            </button>
           ) : (
-            <p className="text-sm text-[var(--ink-muted)]">Run DriveIndex sync in System Health to load weekly payrolls.</p>
-          )}
-        </div>
+            <div className="portal-card p-5 flex flex-col justify-between gap-4">
+              {snapshotBody}
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

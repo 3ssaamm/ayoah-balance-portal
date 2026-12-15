@@ -22,6 +22,11 @@ export type PortalAction =
   | "refreshIndex"
   | "listUsers"
   | "upsertPortalUser"
+  | "invitePortalUser"
+  | "listInvites"
+  | "revokeInvite"
+  | "verifyInviteToken"
+  | "completeInvite"
   | "dispatchEfficiency"
   | "dispatchPayroll"
   | "commitDispatchPayroll"
@@ -404,6 +409,36 @@ export interface PortalUserRecord {
   driverName?: string | null;
   createdAt: string;
   lastSignInAt: string | null;
+}
+
+export interface PortalInvitationRecord {
+  id: string;
+  email: string;
+  displayName: string;
+  role: PortalRole;
+  driverName?: string | null;
+  invitedBy: string;
+  status: "pending" | "accepted" | "revoked";
+  deliveryMethod: "email" | "link_only";
+  invitedAt: string;
+  acceptedAt: string | null;
+  revokedAt: string | null;
+}
+
+export interface InviteUserResponse {
+  invitation: PortalInvitationRecord;
+  invitePath: string;
+  emailSent: boolean;
+  emailWarning?: string | null;
+}
+
+export interface VerifyInviteResponse {
+  invitationId?: string;
+  email: string;
+  displayName: string;
+  role: PortalRole;
+  driverName?: string | null;
+  expiresAt?: string;
 }
 
 export interface DispatchDriverEfficiencyRow {

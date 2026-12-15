@@ -4,7 +4,12 @@ import {
   resetRateLimiterForTest,
   type WorkerEnv
 } from "../src/index";
-import { signPayslipShareToken, verifyPayslipShareToken } from "../src/supabaseGateway";
+import {
+  signInviteToken,
+  signPayslipShareToken,
+  verifyInviteToken,
+  verifyPayslipShareToken
+} from "../src/supabaseGateway";
 
 const ENV: WorkerEnv = {
   GAS_EXEC_URL: "https://script.google.com/macros/s/FAKE_ID/exec",
@@ -405,5 +410,27 @@ describe("Cloudflare Worker Proxy", () => {
     const myJson = (await myRes.json()) as { ok: boolean; data: { driverName: string } };
     expect(myJson.ok).toBe(true);
     expect(myJson.data.driverName).toBe("Marcus Vance");
+  });
+
+  it("signs & verifies portal invite tokens cleanly (rejects tampered or expired)", async () => {
+    const sbEnv: WorkerEnv = {
+      ...ENV,
+      SUPABASE_URL: "https://proj.supabase.co",
+      SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test",
+      SUPABASE_SYNC_URL: "https://proj.supabase.co/functions/v1/portal-sync",
+      SUPABASE_SYNC_SECRET: "sync_secret_test_value_123"
+    };
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const validInviteTok = await signInviteToken(
+      { inviteId: "inv_abc_123", email: "new.ops@ayoahgo.com", exp: nowSec + 3600 },
+      sbEnv
+    );
+    const verified = await verifyInviteToken(validInviteTok, sbEnv, nowSec + 10);
+    expect(verified?.inviteId).toBe("inv_abc_123");
+    expect(verified?.email).toBe("new.ops@ayoahgo.com");
+
+    expect(await verifyInviteToken(validInviteTok + "tamper", sbEnv, nowSec + 10)).toBeNull();
+    expect(await verifyInviteToken(validInviteTok, sbEnv, nowSec + 7200)).toBeNull();
   });
 });

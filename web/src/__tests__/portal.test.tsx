@@ -102,7 +102,7 @@ describe("App — Demo Login & Ops Role Navigation", () => {
     expect(screen.queryByText(/Dispatch Payroll/i)).not.toBeInTheDocument();
   });
 
-  it("updates Dispatch Efficiency Overtime Simulator and Dispatch Payroll EGP Bonus live", async () => {
+  it("verifies clickable Weekly Payroll card, day-grouped Daily Balances, info popovers, read-only Dispatch Payroll, clean Payroll picker, and Invite tracker", async () => {
     render(<App />);
     fireEvent.change(screen.getByLabelText(/Work Email/i), { target: { value: "owner@ayoah-sandbox.local" } });
     fireEvent.change(screen.getByLabelText(/Password/i), { target: { value: "pass123" } });
@@ -112,22 +112,51 @@ describe("App — Demo Login & Ops Role Navigation", () => {
       expect(screen.getByText(/Fleet Executive Overview/i)).toBeInTheDocument();
     });
 
-    // Open Dispatch Efficiency & verify Overtime Simulator updates Total Dispatch Hours
+    // #1: Clicking Latest Weekly Payroll snapshot navigates directly to Weekly Payroll
+    fireEvent.click(screen.getByText(/View Weekly Payroll/i));
+    await waitFor(() => {
+      expect(screen.getByText(/Weekly Payroll & Payslips/i)).toBeInTheDocument();
+    });
+
+    // #8: Clean human-readable week date range & Month/Week picker
+    expect(screen.getByLabelText(/Select Payroll Month/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Select Payroll Week/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Nov 30 – Dec 6, 2026/i).length).toBeGreaterThan(0);
+
+    // #2, #3, #4: Daily Balances groups by weekday + date, removes Flags & Anomalies Only
+    fireEvent.click(screen.getAllByText(/Daily Balances/i)[0]);
+    await waitFor(() => {
+      expect(screen.getByText(/Monthly Daily Balances/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText(/Tuesday, Dec 1, 2026/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Anomalies Only/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /Flags/i })).not.toBeInTheDocument();
+
+    // #5, #6: Dispatch Efficiency removes Overtime Simulator & shows (i) metric info tooltips
     fireEvent.click(screen.getAllByText(/Dispatch Efficiency/i)[0]);
     await waitFor(() => {
-      expect(screen.getByText(/Interactive Overtime \/ Adjustment Simulator/i)).toBeInTheDocument();
+      expect(screen.getByText(/Driver Leverage Ratio/i)).toBeInTheDocument();
     });
-    const otInput = screen.getByLabelText(/OT Hours:/i);
-    fireEvent.change(otInput, { target: { value: "42" } });
-    expect(screen.getByText(/Reset to Sheet/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Interactive Overtime \/ Adjustment Simulator/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Explain Driver Leverage Ratio/i }));
+    expect(screen.getByText(/Total Driver Road Hours ÷ Total Dispatch Hours/i)).toBeInTheDocument();
 
-    // Open Dispatch Payroll & verify Bonus Pool USD -> EGP conversion
+    // #7: Dispatch Payroll has NO Commit Payroll & Sync Sheet button and calculates live EGP bonus pool
     fireEvent.click(screen.getAllByText(/Dispatch Payroll/i)[0]);
     await waitFor(() => {
       expect(screen.getByText(/Dispatcher Payroll & EGP Bonus Calculator/i)).toBeInTheDocument();
     });
+    expect(screen.queryByText(/Commit Payroll & Sync Sheet/i)).not.toBeInTheDocument();
     const usdInput = screen.getByLabelText(/Bonus Pool \(USD\)/i);
     fireEvent.change(usdInput, { target: { value: "400" } });
     expect(screen.getAllByText(/E£20,000\.00/i).length).toBeGreaterThan(0);
+
+    // #9: System Health shows Send Invite form (no temp password) & Sent Invitations table
+    fireEvent.click(screen.getAllByText(/System Health/i)[0]);
+    await waitFor(() => {
+      expect(screen.getByText(/Sent Invitations/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByPlaceholderText(/Temporary password/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Send Invite/i })).toBeInTheDocument();
   });
 });
