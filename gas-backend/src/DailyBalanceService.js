@@ -102,7 +102,8 @@ function getDailyBalanceMonthData(config, monthKey, options) {
   // STRICT A:K ISOLATION (columns 1..11 only)
   var colCount = Math.min(11, summarySheet.getLastColumn());
   var grid = summarySheet.getRange(1, 1, summarySheet.getLastRow(), colCount).getValues();
-  var parsed = parseDailySummaryGrid(grid, meta.year, meta.month - 1);
+  var sheetTz = typeof ssMonth.getSpreadsheetTimeZone === "function" ? ssMonth.getSpreadsheetTimeZone() : null;
+  var parsed = parseDailySummaryGrid(grid, meta.year, meta.month - 1, sheetTz);
 
   var drivers = parsed.driverSummaries.map(function (d) { return d.driver; });
   var result = {

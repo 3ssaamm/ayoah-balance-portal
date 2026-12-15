@@ -45,6 +45,38 @@ describe("DispatchAnalyticsService.js — V2 Pillar D Dispatch Efficiency & Perf
     expect(monthEff.drivers[0].shareOfFleetPct).toBe(60);
   });
 
+  it("supports case-insensitive Working Time labels, fallback row summing without TOTAL, and dispatcherBreakdown", () => {
+    const grid = [
+      ["Date", "Muhammad wt", "Muhammad ot", "Drivers dr", "management summary"],
+      ["Dec 1", 10, 1, 20, ""],
+      ["Dec 2", 8, 0, 10, ""],
+      ["hour rate", 80, "", 25, ""],
+      ["compensation", 1480, "", 375, ""]
+    ];
+    const parsed = analytics.parseWorkingTimeSheetTab(grid, "December 26");
+    expect(parsed.employees).toHaveLength(2);
+    expect(parsed.employees[0].totalWT).toBe(18);
+    expect(parsed.employees[0].totalOT).toBe(1);
+    expect(parsed.employees[1].isDR).toBe(true);
+    expect(parsed.employees[1].totalWT).toBe(30);
+
+    const eff = analytics.computeDispatchEfficiencyMonth(
+      { month: { monthKey: "2026-12", label: "December 2026", year: 2026, month: 12 }, totals: { hours: 100, trips: 200 }, driverSummaries: [] },
+      {
+        standardHours: 200,
+        overtimeHours: 1,
+        source: "timesheet",
+        label: "Timesheet",
+        dispatcherBreakdown: [
+          { name: "Muhammad", regularHours: 18, overtimeHours: 1, totalHours: 19, source: "Timesheet" },
+          { name: "Nour", regularHours: 182, overtimeHours: 0, totalHours: 182, source: "Fixed Schedule (9h/weekday)" }
+        ]
+      }
+    );
+    expect(eff.dispatcherBreakdown).toHaveLength(2);
+    expect(eff.dispatcherBreakdown[0].name).toBe("Muhammad");
+  });
+
   it("computes rolling Performance-Reports KPI benchmarks cleanly", () => {
     const kpis = analytics.computeRollingPerformanceKpis([
       { monthKey: "2026-10", isoDate: "2026-10-05", totalCredit: 10000, hoursWorked: 200, trips: 400 },

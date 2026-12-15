@@ -9,7 +9,7 @@ import {
   YAxis
 } from "recharts";
 import { Activity, Clock, Gauge, RotateCcw, SlidersHorizontal, TrendingUp } from "lucide-react";
-import type { DispatchDriverEfficiencyRow, DispatchEfficiencyResponse } from "@shared/types/api";
+import type { DispatchDriverEfficiencyRow, DispatchEfficiencyResponse, DispatcherHourRow } from "@shared/types/api";
 import { callPortalApi } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
@@ -105,6 +105,14 @@ export function DispatchEfficiencyPage({ refreshKey }: { refreshKey: number }) {
     { key: "trips", header: "Trips", align: "right", sortValue: (r) => r.completedTrips, render: (r) => <span className="font-mono tabular-nums">{formatNumber(r.completedTrips)}</span> },
     { key: "tpd", header: "Trips / Driver Hr", align: "right", sortValue: (r) => r.tripsPerDriverHour, render: (r) => <span className="font-mono tabular-nums">{r.tripsPerDriverHour.toFixed(2)}</span> },
     { key: "tpdisp", header: "Trips / Dispatch Hr", align: "right", sortValue: (r) => r.tripsPerDispatchHour, render: (r) => <span className="font-mono tabular-nums font-semibold">{r.tripsPerDispatchHour.toFixed(2)}</span> }
+  ];
+
+  const dispatcherCols: DataTableColumn<DispatcherHourRow>[] = [
+    { key: "name", header: "Dispatcher", sortValue: (r) => r.name, render: (r) => <span className="font-semibold">{r.name}</span> },
+    { key: "reg", header: "Regular WT (hrs)", align: "right", sortValue: (r) => r.regularHours, render: (r) => <span className="font-mono tabular-nums">{formatNumber(r.regularHours, 1)}</span> },
+    { key: "ot", header: "Overtime OT (hrs)", align: "right", sortValue: (r) => r.overtimeHours, render: (r) => <span className="font-mono tabular-nums">{formatNumber(r.overtimeHours, 1)}</span> },
+    { key: "tot", header: "Total Hours", align: "right", sortValue: (r) => r.totalHours, render: (r) => <span className="font-mono tabular-nums font-semibold text-[#856814] dark:text-[#F0DC82]">{formatNumber(r.totalHours, 1)}</span> },
+    { key: "src", header: "Source", render: (r) => <StatusBadge tone={r.source === "Timesheet" ? "emerald" : "gold"}>{r.source}</StatusBadge> }
   ];
 
   const isSimModified = Boolean(data.selectedMonth && Math.abs(simulatedOvertime - (data.selectedMonth.overtimeHours || 0)) > 0.01);
@@ -234,6 +242,15 @@ export function DispatchEfficiencyPage({ refreshKey }: { refreshKey: number }) {
               </div>
             </div>
           </div>
+
+          {simulated.dispatcherBreakdown && simulated.dispatcherBreakdown.length > 0 && (
+            <DataTable
+              title={`Dispatcher Hours Breakdown (${simulated.label})`}
+              rows={simulated.dispatcherBreakdown}
+              columns={dispatcherCols}
+              rowKey={(r) => r.name}
+            />
+          )}
 
           <DataTable
             title={`Driver Allocation & Efficiency (${simulated.label})`}

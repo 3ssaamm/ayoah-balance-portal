@@ -105,6 +105,35 @@ describe("Parsers.js — A:K Isolation, Merged Dates, Formula-First & Domain Rul
     expect(agg.totals.fleetCommission).toBe(250);
     expect(agg.totals.creditDeltaPct).toBe(50);
   });
+
+  it("uses spreadsheet timezone via Utilities.formatDate so Cairo midnight dates do not shift back 1 day", () => {
+    const prevUtilities = globalThis.Utilities;
+    try {
+      globalThis.Utilities = {
+        formatDate: (dt, tz) => {
+          return new Intl.DateTimeFormat("en-CA", {
+            timeZone: tz,
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit"
+          }).format(dt);
+        }
+      };
+      // Midnight 2026-12-14 in Africa/Cairo (UTC+2) = 2026-12-13T22:00:00Z (would shift to Dec 13 in America/New_York)
+      const cairoMidnightDec14 = new Date("2026-12-13T22:00:00Z");
+      const grid = [
+        ["Date", "Driver", "Gross Fare", "Hours", "Driver Avg/ Hour", "CPH", "Trips", "Cash", "Tolls", "Credit/Debit", "Balance"],
+        [cairoMidnightDec14, "Marcus Vance", 500, 10, 50, 1.5, 15, 50, 20, 0, 420]
+      ];
+      const parsed = parsers.parseDailySummaryGrid(grid, 2026, 11, "Africa/Cairo");
+      expect(parsed.rows).toHaveLength(1);
+      expect(parsed.rows[0].isoDate).toBe("2026-12-14");
+      expect(parsed.rows[0].rawDateLabel).toBe("Dec 14");
+    } finally {
+      if (prevUtilities === undefined) delete globalThis.Utilities;
+      else globalThis.Utilities = prevUtilities;
+    }
+  });
 });
 
 describe("Cache.js — Chunked CacheService & Incremental Rollup Planner", () => {

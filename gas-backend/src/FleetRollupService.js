@@ -6,28 +6,31 @@
  */
 
 function getFleetOverviewData(config, options) {
-  var force = Boolean(options && options.forceRefresh);
-  var skipSync = Boolean(options && options.skipIndexSync);
+  var opts = options || {};
+  var force = Boolean(opts.forceRefresh);
+  var skipSync = Boolean(opts.skipIndexSync);
+  var hasPreloaded = Boolean(opts.indexEntries || opts.rollupRows || opts.ledgersData || opts.latestWeekData);
   var cache = getScriptCacheSafe();
   var ver = getCacheVersion();
   var cacheKey = "overview_" + ver;
 
-  if (!force && cache) {
+  if (!force && !hasPreloaded && cache) {
     var cached = cacheGetChunked(cache, cacheKey);
     if (cached) return { data: cached, cached: true, cacheKey: cacheKey };
   }
 
-  var ssAdmin = getAdminSpreadsheet(config);
-  if (force && !skipSync) {
+  var ssAdmin = (opts.indexEntries && opts.rollupRows) ? null : getAdminSpreadsheet(config);
+  if (force && !skipSync && !opts.indexEntries) {
     refreshPortalIndexAndCache(config, false);
     ver = getCacheVersion();
     cacheKey = "overview_" + ver;
   }
 
-  var indexEntries = readDriveIndex(ssAdmin);
-  var rollupRows = readFleetRollupCacheRows(ssAdmin);
+  var indexEntries = opts.indexEntries || readDriveIndex(ssAdmin);
+  var rollupRows = opts.rollupRows || readFleetRollupCacheRows(ssAdmin);
 
   if (indexEntries.length === 0 || rollupRows.length === 0) {
+    if (!ssAdmin) ssAdmin = getAdminSpreadsheet(config);
     refreshPortalIndexAndCache(config, false);
     ver = getCacheVersion();
     cacheKey = "overview_" + ver;
@@ -41,9 +44,9 @@ function getFleetOverviewData(config, options) {
   var activeLoansOutstanding = 0;
   var activeLoansCount = 0;
   try {
-    var ledgersRes = getLedgersData(config, { forceRefresh: force });
-    activeLoansOutstanding = ledgersRes.data.loanSummary.totalOutstanding;
-    activeLoansCount = ledgersRes.data.loanSummary.activeCount;
+    var ledgersData = opts.ledgersData || getLedgersData(config, { forceRefresh: force }).data;
+    activeLoansOutstanding = ledgersData.loanSummary.totalOutstanding;
+    activeLoansCount = ledgersData.loanSummary.activeCount;
   } catch (e) {
     // Graceful fallback if Master DB unavailable
   }
@@ -52,7 +55,7 @@ function getFleetOverviewData(config, options) {
   try {
     var weeks = indexEntries.filter(function (e) { return e.kind === "weekly_payroll"; });
     if (weeks.length > 0) {
-      var latestWeek = getWeeklyPayrollData(config, weeks[0].key, { forceRefresh: force, skipIndexSync: true }).data;
+      var latestWeek = opts.latestWeekData || getWeeklyPayrollData(config, weeks[0].key, { forceRefresh: force, skipIndexSync: true }).data;
       activeWeekSnapshot = {
         weekKey: latestWeek.week.weekKey,
         label: latestWeek.week.label,
@@ -110,10 +113,11 @@ function getFleetOverviewData(config, options) {
   return { data: overview, cached: false, cacheKey: cacheKey };
 }
 
-function getSystemHealthData(config) {
+function getSystemHealthData(config, options) {
+  var opts = options || {};
   var ssAdmin = getAdminSpreadsheet(config);
-  var indexEntries = readDriveIndex(ssAdmin);
-  var rollupRows = readFleetRollupCacheRows(ssAdmin);
+  var indexEntries = opts.indexEntries || readDriveIndex(ssAdmin);
+  var rollupRows = opts.rollupRows || readFleetRollupCacheRows(ssAdmin);
   var auditLogs = getRecentAuditLogs(ssAdmin, 40);
 
   var monthsSet = {};

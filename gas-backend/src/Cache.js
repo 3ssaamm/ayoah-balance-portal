@@ -113,22 +113,22 @@ function getScriptCacheSafe() {
   return null;
 }
 
-function _cellToIsoDate(val) {
+function _cellToIsoDate(val, timeZone) {
   if (!val) return "";
   if (val instanceof Date && !isNaN(val.getTime())) {
     if (typeof Utilities !== "undefined" && Utilities.formatDate) {
-      return Utilities.formatDate(val, "America/New_York", "yyyy-MM-dd");
+      return Utilities.formatDate(val, timeZone || "America/New_York", "yyyy-MM-dd");
     }
     return val.toISOString().slice(0, 10);
   }
   return String(val).trim();
 }
 
-function _cellToMonthKey(val) {
+function _cellToMonthKey(val, timeZone) {
   if (!val) return "";
   if (val instanceof Date && !isNaN(val.getTime())) {
     if (typeof Utilities !== "undefined" && Utilities.formatDate) {
-      return Utilities.formatDate(val, "America/New_York", "yyyy-MM");
+      return Utilities.formatDate(val, timeZone || "America/New_York", "yyyy-MM");
     }
     return val.toISOString().slice(0, 7);
   }
@@ -141,17 +141,18 @@ function _cellToMonthKey(val) {
 function readDriveIndex(ssAdmin) {
   var sheet = ssAdmin.getSheetByName(_cCfg().ADMIN_TABS.DRIVE_INDEX);
   if (!sheet || sheet.getLastRow() < 2) return [];
+  var adminTz = typeof ssAdmin.getSpreadsheetTimeZone === "function" ? ssAdmin.getSpreadsheetTimeZone() : "America/New_York";
   var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, 8).getValues();
   return values.map(function (r) {
     var kind = String(r[0] || "").trim();
-    var key = kind === "daily_month" ? _cellToMonthKey(r[1]) : String(r[1] || "").trim();
+    var key = kind === "daily_month" ? _cellToMonthKey(r[1], adminTz) : String(r[1] || "").trim();
     return {
       kind: kind,
       key: key,
       label: String(r[2] || "").trim(),
       fileId: String(r[3] || "").trim(),
-      periodStart: _cellToIsoDate(r[4]) || null,
-      periodEnd: _cellToIsoDate(r[5]) || null,
+      periodStart: _cellToIsoDate(r[4], adminTz) || null,
+      periodEnd: _cellToIsoDate(r[5], adminTz) || null,
       modifiedTime: r[6] instanceof Date ? r[6].toISOString() : String(r[6] || "").trim(),
       indexedAt: r[7] instanceof Date ? r[7].toISOString() : String(r[7] || "").trim()
     };
@@ -164,13 +165,14 @@ function readDriveIndex(ssAdmin) {
 function readFleetRollupCacheRows(ssAdmin) {
   var sheet = ssAdmin.getSheetByName(_cCfg().ADMIN_TABS.FLEET_ROLLUP_CACHE);
   if (!sheet || sheet.getLastRow() < 2) return [];
+  var adminTz = typeof ssAdmin.getSpreadsheetTimeZone === "function" ? ssAdmin.getSpreadsheetTimeZone() : "America/New_York";
   var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, 10).getValues();
   return values.map(function (r) {
     return {
-      monthKey: _cellToMonthKey(r[0]),
+      monthKey: _cellToMonthKey(r[0], adminTz),
       fileId: String(r[1] || "").trim(),
       modifiedTime: r[2] instanceof Date ? r[2].toISOString() : String(r[2] || "").trim(),
-      isoDate: _cellToIsoDate(r[3]),
+      isoDate: _cellToIsoDate(r[3], adminTz),
       totalCredit: Number(r[4] || 0),
       cashCollected: Number(r[5] || 0),
       driversTotalBalance: Number(r[6] || 0),
@@ -410,6 +412,7 @@ function refreshPortalIndexAndCache(config, forceFullRebuild) {
   var syncPlan = planIncrementalRollupSync(discoveredMonths, existingRollups, Boolean(forceFullRebuild));
 
   var newlyParsedRows = [];
+  var parsedMonthlyByKey = {};
   for (var m = 0; m < syncPlan.monthsToParse.length; m++) {
     var dm = syncPlan.monthsToParse[m];
     var meta = _cParse().extractMonthAndYearFromFile(dm.fileName || dm.label, dm.label);
@@ -421,7 +424,15 @@ function refreshPortalIndexAndCache(config, forceFullRebuild) {
     // STRICT ISOLATION: Read Columns A:K only (max 11 columns)
     var numCols = Math.min(11, summarySheet.getLastColumn());
     var grid = summarySheet.getRange(1, 1, summarySheet.getLastRow(), numCols).getValues();
-    var parsed = _cParse().parseDailySummaryGrid(grid, meta.year, meta.monthIndex);
+    var monthTz = typeof ssMonth.getSpreadsheetTimeZone === "function" ? ssMonth.getSpreadsheetTimeZone() : null;
+    var parsed = _cParse().parseDailySummaryGrid(grid, meta.year, meta.monthIndex, monthTz);
+
+    parsedMonthlyByKey[dm.key] = {
+      drivers: parsed.driverSummaries.map(function (ds) { return ds.driver; }),
+      rows: parsed.rows,
+      driverSummaries: parsed.driverSummaries,
+      totals: parsed.totals
+    };
 
     for (var d = 0; d < parsed.dailyRollups.length; d++) {
       var dr = parsed.dailyRollups[d];
@@ -444,61 +455,91 @@ function refreshPortalIndexAndCache(config, forceFullRebuild) {
   allRollupRows.sort(function (a, b) { return a.isoDate.localeCompare(b.isoDate); });
 
   var nowIso = new Date().toISOString();
-  var nextIndexRows = discoveredMonths.concat(discoveredWeeks).map(function (item) {
-    return [
-      item.kind,
-      item.key,
-      item.label,
-      item.fileId,
-      item.periodStart || "",
-      item.periodEnd || "",
-      item.modifiedTime,
-      nowIso
-    ];
-  });
-
-  var nextRollupSheetRows = allRollupRows.map(function (r) {
-    return [
-      r.monthKey,
-      r.fileId,
-      r.modifiedTime,
-      r.isoDate,
-      r.totalCredit,
-      r.cashCollected,
-      r.driversTotalBalance,
-      r.trips,
-      r.hoursWorked,
-      r.fleetCommission === null ? "" : r.fleetCommission
-    ];
-  });
-
-  _cLock().withScriptLock(function () {
-    var idxSheet = ssAdmin.getSheetByName(_cCfg().ADMIN_TABS.DRIVE_INDEX);
-    if (idxSheet.getLastRow() > 1) {
-      idxSheet.getRange(2, 1, idxSheet.getLastRow() - 1, 8).clearContent();
-    }
-    if (nextIndexRows.length > 0) {
-      var idxRange = idxSheet.getRange(2, 1, nextIndexRows.length, 8);
-      idxRange.setNumberFormat("@");
-      idxRange.setValues(nextIndexRows);
-    }
-
-    var rollSheet = ssAdmin.getSheetByName(_cCfg().ADMIN_TABS.FLEET_ROLLUP_CACHE);
-    if (rollSheet.getLastRow() > 1) {
-      rollSheet.getRange(2, 1, rollSheet.getLastRow() - 1, 10).clearContent();
-    }
-    if (nextRollupSheetRows.length > 0) {
-      rollSheet.getRange(2, 1, nextRollupSheetRows.length, 4).setNumberFormat("@");
-      rollSheet.getRange(2, 1, nextRollupSheetRows.length, 10).setValues(nextRollupSheetRows);
-    }
-  }, 15000);
-
   var changedMonthKeys = syncPlan.monthsToParse.map(function (dm) { return dm.key; });
   var allMonthKeys = discoveredMonths.map(function (dm) { return dm.key; });
   var changedWeekKeys = discoveredWeeks.filter(function (w) { return Boolean(w._changed); }).map(function (w) { return w.key; });
   var allWeekKeys = discoveredWeeks.map(function (w) { return w.key; });
 
-  var newCacheVersion = bumpCacheVersion();
+  var allDiscovered = discoveredMonths.concat(discoveredWeeks);
+  var writeIndexNeeded = Boolean(forceFullRebuild) ||
+    syncPlan.monthsToParse.length > 0 ||
+    changedWeekKeys.length > 0 ||
+    allDiscovered.length !== existingIndex.length;
+  var writeRollupNeeded = Boolean(forceFullRebuild) ||
+    syncPlan.monthsToParse.length > 0 ||
+    allRollupRows.length !== existingRollups.length;
+
+  var existingIndexedAt = existingIndex.length > 0 && existingIndex[0].indexedAt ? existingIndex[0].indexedAt : nowIso;
+  var effectiveIndexedAt = writeIndexNeeded ? nowIso : existingIndexedAt;
+  var indexEntries = allDiscovered.map(function (item) {
+    return {
+      kind: item.kind,
+      key: item.key,
+      label: item.label,
+      fileId: item.fileId,
+      periodStart: item.periodStart || null,
+      periodEnd: item.periodEnd || null,
+      modifiedTime: item.modifiedTime,
+      indexedAt: effectiveIndexedAt
+    };
+  });
+
+  if (writeIndexNeeded || writeRollupNeeded) {
+    var nextIndexRows = indexEntries.map(function (item) {
+      return [
+        item.kind,
+        item.key,
+        item.label,
+        item.fileId,
+        item.periodStart || "",
+        item.periodEnd || "",
+        item.modifiedTime,
+        item.indexedAt
+      ];
+    });
+
+    var nextRollupSheetRows = allRollupRows.map(function (r) {
+      return [
+        r.monthKey,
+        r.fileId,
+        r.modifiedTime,
+        r.isoDate,
+        r.totalCredit,
+        r.cashCollected,
+        r.driversTotalBalance,
+        r.trips,
+        r.hoursWorked,
+        r.fleetCommission === null ? "" : r.fleetCommission
+      ];
+    });
+
+    _cLock().withScriptLock(function () {
+      if (writeIndexNeeded) {
+        var idxSheet = ssAdmin.getSheetByName(_cCfg().ADMIN_TABS.DRIVE_INDEX);
+        if (idxSheet.getLastRow() > 1) {
+          idxSheet.getRange(2, 1, idxSheet.getLastRow() - 1, 8).clearContent();
+        }
+        if (nextIndexRows.length > 0) {
+          var idxRange = idxSheet.getRange(2, 1, nextIndexRows.length, 8);
+          idxRange.setNumberFormat("@");
+          idxRange.setValues(nextIndexRows);
+        }
+      }
+
+      if (writeRollupNeeded) {
+        var rollSheet = ssAdmin.getSheetByName(_cCfg().ADMIN_TABS.FLEET_ROLLUP_CACHE);
+        if (rollSheet.getLastRow() > 1) {
+          rollSheet.getRange(2, 1, rollSheet.getLastRow() - 1, 10).clearContent();
+        }
+        if (nextRollupSheetRows.length > 0) {
+          rollSheet.getRange(2, 1, nextRollupSheetRows.length, 4).setNumberFormat("@");
+          rollSheet.getRange(2, 1, nextRollupSheetRows.length, 10).setValues(nextRollupSheetRows);
+        }
+      }
+    }, 15000);
+  }
+
+  var newCacheVersion = (writeIndexNeeded || writeRollupNeeded) ? bumpCacheVersion() : getCacheVersion();
   if (warnings.length > 0 && typeof Logger !== "undefined" && Logger.log) {
     Logger.log("Portal sync warnings: " + warnings.join(" | "));
   }
@@ -511,6 +552,9 @@ function refreshPortalIndexAndCache(config, forceFullRebuild) {
     allMonthKeys: allMonthKeys,
     changedWeekKeys: changedWeekKeys,
     allWeekKeys: allWeekKeys,
+    indexEntries: indexEntries,
+    allRollupRows: allRollupRows,
+    parsedMonthlyByKey: parsedMonthlyByKey,
     cacheVersion: newCacheVersion,
     refreshedAt: nowIso,
     warnings: warnings

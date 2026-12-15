@@ -16,6 +16,7 @@ function getLedgersData(config, options) {
   }
 
   var masterDB = SpreadsheetApp.openById(config.masterDbId);
+  var masterTz = typeof masterDB.getSpreadsheetTimeZone === "function" ? masterDB.getSpreadsheetTimeZone() : null;
   var refSat = getSaturdayOfDateObj(new Date());
   var refSatIso = dateObjToIso(refSat);
 
@@ -23,13 +24,13 @@ function getLedgersData(config, options) {
   var loansGrid = loansSheet && loansSheet.getLastRow() >= 2
     ? loansSheet.getRange(1, 1, loansSheet.getLastRow(), Math.min(8, loansSheet.getLastColumn())).getValues()
     : [];
-  var parsedLoans = parseMasterLoansGrid(loansGrid, refSatIso);
+  var parsedLoans = parseMasterLoansGrid(loansGrid, refSatIso, masterTz);
 
   var setSheet = masterDB.getSheetByName("Settings");
   var setGrid = setSheet && setSheet.getLastRow() >= 2
     ? setSheet.getRange(1, 1, setSheet.getLastRow(), Math.min(6, setSheet.getLastColumn())).getValues()
     : [];
-  var parsedPromos = parseMasterPromosGrid(setGrid, refSatIso, config.tieredDrivers);
+  var parsedPromos = parseMasterPromosGrid(setGrid, refSatIso, config.tieredDrivers, masterTz);
 
   var result = {
     refSaturday: refSatIso,

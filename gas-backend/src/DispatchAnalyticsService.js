@@ -62,18 +62,18 @@ function parseWorkingTimeSheetTab(grid, sheetName) {
 
   for (var i = 0; i < grid.length; i++) {
     var firstCol = String(grid[i][0] || "").trim();
-    if (firstCol === "TOTAL") totalRow = i;
-    if (firstCol === "Hour Rate") rateRow = i;
-    if (firstCol === "Compensation") compRow = i;
+    var firstUpper = firstCol.toUpperCase();
+    var firstLower = firstCol.toLowerCase();
+    if (firstUpper === "TOTAL") totalRow = i;
+    if (firstLower === "hour rate") rateRow = i;
+    if (firstLower === "compensation") compRow = i;
   }
-
-  if (totalRow === -1) return null;
 
   var headers = grid[headerRow] || [];
   var mainLastCol = 0;
   for (var j = 0; j < headers.length; j++) {
     var hText = String(headers[j] || "").trim();
-    if (hText === "MANAGEMENT SUMMARY" || /^PAYSLIP:/i.test(hText)) {
+    if (hText.toUpperCase() === "MANAGEMENT SUMMARY" || /^PAYSLIP:/i.test(hText)) {
       break;
     }
     if (hText !== "") {
@@ -87,7 +87,7 @@ function parseWorkingTimeSheetTab(grid, sheetName) {
     var header = String(headers[c] || "").trim();
     if (!header) continue;
     var parts = header.split(/\s+/);
-    var colType = parts.pop();
+    var colType = String(parts.pop() || "").toUpperCase();
     var empName = parts.join(" ").trim();
     if (!empName || (colType !== "WT" && colType !== "OT" && colType !== "DR")) continue;
 
@@ -110,8 +110,49 @@ function parseWorkingTimeSheetTab(grid, sheetName) {
     if (colType === "DR") empMap[empName].drCol = c;
   }
 
-  var validEmployees = [];
+  if (employees.length === 0) return null;
+
   var r2 = _daParse().roundToTwo;
+  function _sumColFallback(colIdx) {
+    var s = 0;
+    for (var r = headerRow + 1; r < grid.length; r++) {
+      var lbl = String(grid[r][0] || "").trim().toLowerCase();
+      if (lbl === "hour rate" || lbl === "compensation" || lbl === "total") break;
+      var v = Number(grid[r][colIdx]);
+      if (!isNaN(v)) s += v;
+    }
+    return r2(s);
+  }
+
+  if (totalRow === -1) {
+    // Fallback for in-progress tabs missing a TOTAL row: sum daily numeric cells per WT/OT/DR column
+    var fallbackValid = [];
+    for (var f = 0; f < employees.length; f++) {
+      var fEmp = employees[f];
+      if (fEmp.wtCol !== -1) {
+        fEmp.totalWT = _sumColFallback(fEmp.wtCol);
+        fEmp.rate = rateRow !== -1 ? r2(Number(grid[rateRow][fEmp.wtCol] || 0)) : 0;
+        fEmp.baseComp = compRow !== -1 ? r2(Number(grid[compRow][fEmp.wtCol] || 0)) : r2(fEmp.totalWT * fEmp.rate);
+      } else if (fEmp.drCol !== -1) {
+        fEmp.totalWT = _sumColFallback(fEmp.drCol);
+        fEmp.rate = rateRow !== -1 ? r2(Number(grid[rateRow][fEmp.drCol] || 0)) : 0;
+        fEmp.baseComp = compRow !== -1 ? r2(Number(grid[compRow][fEmp.drCol] || 0)) : r2((fEmp.totalWT * 0.5) * fEmp.rate);
+        fEmp.isDR = true;
+      }
+      if (fEmp.otCol !== -1) {
+        fEmp.totalOT = _sumColFallback(fEmp.otCol);
+      }
+      if (fEmp.totalWT === 0 && fEmp.totalOT === 0 && fEmp.baseComp === 0) continue;
+      fallbackValid.push(fEmp);
+    }
+    return {
+      sheetName: sheetName,
+      mainLastCol: mainLastCol,
+      employees: fallbackValid
+    };
+  }
+
+  var validEmployees = [];
   for (var k = 0; k < employees.length; k++) {
     var emp = employees[k];
     if (emp.wtCol !== -1) {
@@ -156,23 +197,42 @@ function _extractLaborFromTimesheetTab(parsedTab, year, monthOneBased) {
   var wtSum = 0;
   var otSum = 0;
   var hasNour = false;
+  var breakdown = [];
   for (var i = 0; i < parsedTab.employees.length; i++) {
     var emp = parsedTab.employees[i];
     if (emp.isDR || _isExcludedDispatcherName(emp.name)) continue;
-    wtSum += Number(emp.totalWT || 0);
-    otSum += Number(emp.totalOT || 0);
+    var regHrs = r2(emp.totalWT || 0);
+    var otHrs = r2(emp.totalOT || 0);
+    wtSum += regHrs;
+    otSum += otHrs;
+    breakdown.push({
+      name: emp.name,
+      regularHours: regHrs,
+      overtimeHours: otHrs,
+      totalHours: r2(regHrs + otHrs),
+      source: "Timesheet"
+    });
     if (emp.name.toLowerCase().trim() === "nour") hasNour = true;
   }
 
   if (!hasNour) {
-    wtSum += computeFixedNourMonthHours(year, monthOneBased);
+    var nourHrs = computeFixedNourMonthHours(year, monthOneBased);
+    wtSum += nourHrs;
+    breakdown.push({
+      name: "Nour",
+      regularHours: nourHrs,
+      overtimeHours: 0,
+      totalHours: nourHrs,
+      source: "Fixed Schedule (9h/weekday)"
+    });
   }
 
   return {
     standardHours: r2(wtSum),
     overtimeHours: r2(otSum),
     source: "timesheet",
-    label: "Timesheet (" + parsedTab.sheetName + ") + Fixed Nour (9h/weekday)"
+    label: "Timesheet (" + parsedTab.sheetName + ") + Fixed Nour (9h/weekday)",
+    dispatcherBreakdown: breakdown
   };
 }
 
@@ -187,7 +247,8 @@ function computeDispatchEfficiencyMonth(monthRes, laborInput) {
     standardHours: computeCalendarDispatchHours(meta.year, meta.month),
     overtimeHours: 0,
     source: "calendar_fallback",
-    label: "Calendar Schedule (39h M/T/W/F, 29h Thu, 10h Sat)"
+    label: "Calendar Schedule (39h M/T/W/F, 29h Thu, 10h Sat)",
+    dispatcherBreakdown: []
   };
 
   var totalDriverHours = r2(monthRes.totals ? monthRes.totals.hours : 0);
@@ -243,6 +304,7 @@ function computeDispatchEfficiencyMonth(monthRes, laborInput) {
     operatingWindowHours: DISPATCH_DAILY_OPERATING_WINDOW_HOURS,
     avgConcurrentDispatchers: DISPATCH_AVG_CONCURRENT,
     totalTrips: totalTrips,
+    dispatcherBreakdown: Array.isArray(labor.dispatcherBreakdown) ? labor.dispatcherBreakdown : [],
     drivers: drivers
   };
 }
@@ -345,7 +407,9 @@ function _canAccessSpreadsheetId_(fileId) {
  * Opens the Working Time spreadsheet at most once, reading every tab once and indexing
  * both an ordered array of parsed tabs and a lookup map keyed by YYYY-MM monthKey.
  */
-function readWorkingTimeSpreadsheetOnce_(config, warnings) {
+function readWorkingTimeSpreadsheetOnce_(config, warnings, options) {
+  var opts = options || {};
+  var maxRecentTabs = typeof opts.maxRecentTabs === "number" && opts.maxRecentTabs > 0 ? opts.maxRecentTabs : 0;
   var result = { fileUpdated: null, tabs: [], tabsByMonth: {} };
   if (!config || !config.workingTimeSpreadsheetId) {
     if (warnings) warnings.push("WORKING_TIME_SPREADSHEET_ID not configured; using calendar dispatch schedule.");
@@ -363,15 +427,27 @@ function readWorkingTimeSpreadsheetOnce_(config, warnings) {
       // Optional Drive metadata
     }
     var sheets = ssWt.getSheets();
-    for (var i = 0; i < sheets.length; i++) {
-      var sh = sheets[i];
-      var sName = sh.getName();
+    var sheetMetaList = [];
+    for (var s = 0; s < sheets.length; s++) {
+      var shObj = sheets[s];
+      var shName = shObj.getName();
+      sheetMetaList.push({ sh: shObj, sheetName: shName, monthKey: _normalizeSheetMonthKey(shName) });
+    }
+    var targets = sheetMetaList;
+    if (maxRecentTabs > 0) {
+      var withMonth = sheetMetaList.filter(function (item) { return Boolean(item.monthKey); });
+      withMonth.sort(function (a, b) { return b.monthKey.localeCompare(a.monthKey); });
+      targets = withMonth.slice(0, maxRecentTabs);
+    }
+    for (var i = 0; i < targets.length; i++) {
+      var sh = targets[i].sh;
+      var sName = targets[i].sheetName;
       if (sh.getLastRow() < 3 || sh.getLastColumn() < 2) continue;
       var grid = sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()).getValues();
       var parsed = parseWorkingTimeSheetTab(grid, sName);
       if (parsed && parsed.employees.length > 0) {
         result.tabs.push({ sheetName: sName, parsed: parsed });
-        var mk = _normalizeSheetMonthKey(sName);
+        var mk = targets[i].monthKey;
         if (mk) {
           result.tabsByMonth[mk] = parsed;
         }

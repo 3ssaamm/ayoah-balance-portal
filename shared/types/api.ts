@@ -408,6 +408,14 @@ export interface DispatchDriverEfficiencyRow {
   tripsPerDispatchHour: number;
 }
 
+export interface DispatcherHourRow {
+  name: string;
+  regularHours: number;
+  overtimeHours: number;
+  totalHours: number;
+  source: string;
+}
+
 export interface DispatchEfficiencyMonth {
   monthKey: string;
   label: string;
@@ -428,6 +436,7 @@ export interface DispatchEfficiencyMonth {
   operatingWindowHours: number;
   avgConcurrentDispatchers: number;
   totalTrips: number;
+  dispatcherBreakdown?: DispatcherHourRow[];
   drivers: DispatchDriverEfficiencyRow[];
 }
 

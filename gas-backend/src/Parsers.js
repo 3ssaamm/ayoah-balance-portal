@@ -59,10 +59,30 @@ function formatIsoDate(year, monthOneBased, day) {
   return y + "-" + m + "-" + d;
 }
 
-function parseFlexibleDateObj(val) {
+function _extractYmdFromDate(val, timeZone) {
+  if (timeZone && typeof Utilities !== "undefined" && Utilities && typeof Utilities.formatDate === "function") {
+    var ymd = Utilities.formatDate(val, timeZone, "yyyy-MM-dd");
+    var p = ymd.split("-");
+    if (p.length === 3) {
+      return {
+        year: Number(p[0]),
+        monthOneBased: Number(p[1]),
+        day: Number(p[2])
+      };
+    }
+  }
+  return {
+    year: val.getFullYear(),
+    monthOneBased: val.getMonth() + 1,
+    day: val.getDate()
+  };
+}
+
+function parseFlexibleDateObj(val, timeZone) {
   if (!val) return null;
   if (val instanceof Date && !isNaN(val.getTime())) {
-    return new Date(val.getFullYear(), val.getMonth(), val.getDate(), 12, 0, 0, 0);
+    var ymd = _extractYmdFromDate(val, timeZone);
+    return new Date(ymd.year, ymd.monthOneBased - 1, ymd.day, 12, 0, 0, 0);
   }
   var str = String(val).trim();
   if (!str) return null;
@@ -96,13 +116,14 @@ function dateObjToIso(d) {
 /**
  * Parses a date cell inside a monthly Daily Balance Summary sheet (e.g., "Thursday, 01" or Date).
  */
-function parseDailyBalanceRowDate(rawDate, fileYear, fileMonthIndex) {
+function parseDailyBalanceRowDate(rawDate, fileYear, fileMonthIndex, timeZone) {
   if (rawDate === null || rawDate === undefined || String(rawDate).trim() === "") return null;
 
   if (rawDate instanceof Date && !isNaN(rawDate.getTime())) {
-    var yr = rawDate.getFullYear();
-    var mo = rawDate.getMonth();
-    var dy = rawDate.getDate();
+    var ymd = _extractYmdFromDate(rawDate, timeZone);
+    var yr = ymd.year;
+    var mo = ymd.monthOneBased - 1;
+    var dy = ymd.day;
     if (typeof fileYear === "number" && yr < 2000) yr = fileYear;
     return {
       isoDate: formatIsoDate(yr, mo + 1, dy),
@@ -196,7 +217,7 @@ function findHeaderIndex(headerStrings, aliases) {
  * Parses a Monthly Drivers Daily Balance Summary sheet grid.
  * CRITICAL: Strictly slices every row to Columns A:K (indices 0..10) to avoid pivot contamination in M+.
  */
-function parseDailySummaryGrid(grid, fileYear, fileMonthIndex) {
+function parseDailySummaryGrid(grid, fileYear, fileMonthIndex, timeZone) {
   var emptyResult = {
     rows: [],
     dailyRollups: [],
@@ -258,7 +279,7 @@ function parseDailySummaryGrid(grid, fileYear, fileMonthIndex) {
   for (var i = headerRowIdx + 1; i < grid.length; i++) {
     // Strictly isolate A:K on data rows too
     var row = grid[i].slice(0, 11);
-    var parsedDate = parseDailyBalanceRowDate(row[colMap.date], fileYear, fileMonthIndex);
+    var parsedDate = parseDailyBalanceRowDate(row[colMap.date], fileYear, fileMonthIndex, timeZone);
     if (parsedDate) {
       activeDate = parsedDate;
     }
@@ -736,8 +757,8 @@ function getTwoMondaysBeforeObj(saturdayDate) {
  * Parses Master Database -> Loans (Cols A:H).
  * Enforces Buffer Rule: loan eligible only when refSaturday > loanSaturday.
  */
-function parseMasterLoansGrid(grid, refSaturdayIso) {
-  var refSat = parseFlexibleDateObj(refSaturdayIso) || getSaturdayOfDateObj(new Date());
+function parseMasterLoansGrid(grid, refSaturdayIso, timeZone) {
+  var refSat = parseFlexibleDateObj(refSaturdayIso, timeZone) || getSaturdayOfDateObj(new Date());
   if (refSat) refSat.setHours(0, 0, 0, 0);
 
   if (!grid || grid.length < 2) {
@@ -755,11 +776,11 @@ function parseMasterLoansGrid(grid, refSaturdayIso) {
     var driverName = String(r[0] || "").trim();
     if (isSummaryOrTotalRow(driverName)) continue;
 
-    var loanDateObj = parseFlexibleDateObj(r[1]);
+    var loanDateObj = parseFlexibleDateObj(r[1], timeZone);
     var totalLoan = roundToTwo(parseMoney(r[2]));
     var weeklyInstallment = roundToTwo(parseMoney(r[3]));
     var paidSoFar = roundToTwo(parseMoney(r[4]));
-    var lastPayObj = parseFlexibleDateObj(r[5]);
+    var lastPayObj = parseFlexibleDateObj(r[5], timeZone);
     var lastPayAmount = roundToTwo(parseMoney(r[6]));
     var remaining = Math.max(0, roundToTwo(totalLoan - paidSoFar));
     var status = remaining <= 0.01 ? "paid_off" : "active";
@@ -807,8 +828,8 @@ function parseMasterLoansGrid(grid, refSaturdayIso) {
  * Parses Master Database -> Settings (Cols A:F) and computes promo eligibility.
  * Enforces 2-Monday Expiration Gate, 35-day window, 4-payment cap, and tiered 80/90% drivers.
  */
-function parseMasterPromosGrid(grid, refSaturdayIso, tieredDriversList) {
-  var refSat = parseFlexibleDateObj(refSaturdayIso) || getSaturdayOfDateObj(new Date());
+function parseMasterPromosGrid(grid, refSaturdayIso, tieredDriversList, timeZone) {
+  var refSat = parseFlexibleDateObj(refSaturdayIso, timeZone) || getSaturdayOfDateObj(new Date());
   if (refSat) refSat.setHours(0, 0, 0, 0);
   var twoMondaysBefore = refSat ? getTwoMondaysBeforeObj(refSat) : null;
   var tieredSet = (tieredDriversList || ["Angel Yoy"]).map(function (d) { return d.toLowerCase().trim(); });
@@ -828,14 +849,14 @@ function parseMasterPromosGrid(grid, refSaturdayIso, tieredDriversList) {
     var driverName = String(r[0] || "").trim();
     if (isSummaryOrTotalRow(driverName)) continue;
 
-    var startObj = parseFlexibleDateObj(r[1]);
+    var startObj = parseFlexibleDateObj(r[1], timeZone);
     if (startObj) startObj.setHours(0, 0, 0, 0);
     var missingStartDate = !startObj;
 
     var payments = [null, null, null, null];
     var paymentsUsed = 0;
     for (var p = 0; p < 4; p++) {
-      var pObj = parseFlexibleDateObj(r[2 + p]);
+      var pObj = parseFlexibleDateObj(r[2 + p], timeZone);
       if (pObj) {
         payments[p] = dateObjToIso(pObj);
         paymentsUsed++;

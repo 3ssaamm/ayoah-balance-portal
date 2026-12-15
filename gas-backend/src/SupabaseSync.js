@@ -6,7 +6,39 @@
  * making external HTTP requests from Apps Script.
  */
 
-function _buildDailyMonthRecord(config, monthKey) {
+function _buildDailyMonthRecord(config, monthKey, preloadedParsedByKey, indexEntries) {
+  var parsed = preloadedParsedByKey && preloadedParsedByKey[monthKey];
+  if (parsed && indexEntries) {
+    var monthEntries = indexEntries.filter(function (e) { return e.kind === "daily_month"; });
+    monthEntries.sort(function (a, b) { return b.key.localeCompare(a.key); });
+    var availableMonths = monthEntries.map(_formatMonthMeta);
+    var targetMeta = null;
+    for (var i = 0; i < availableMonths.length; i++) {
+      if (availableMonths[i].monthKey === monthKey) {
+        targetMeta = availableMonths[i];
+        break;
+      }
+    }
+    if (targetMeta) {
+      var directPayload = {
+        month: targetMeta,
+        availableMonths: availableMonths,
+        drivers: parsed.drivers,
+        rows: parsed.rows,
+        driverSummaries: parsed.driverSummaries,
+        totals: parsed.totals
+      };
+      return {
+        month_key: targetMeta.monthKey,
+        label: targetMeta.label,
+        year: targetMeta.year,
+        month: targetMeta.month,
+        modified_time: targetMeta.modifiedTime || null,
+        payload: directPayload
+      };
+    }
+  }
+
   var d = getDailyBalanceMonthData(config, monthKey, { forceRefresh: true, skipIndexSync: true }).data;
   return {
     month_key: d.month.monthKey,
@@ -18,8 +50,8 @@ function _buildDailyMonthRecord(config, monthKey) {
   };
 }
 
-function _buildWeeklyPayrollRecord(config, weekKey) {
-  var w = getWeeklyPayrollData(config, weekKey, { forceRefresh: true, skipIndexSync: true }).data;
+function _buildWeeklyPayrollRecord(config, weekKey, weekPayload) {
+  var w = weekPayload || getWeeklyPayrollData(config, weekKey, { forceRefresh: true, skipIndexSync: true }).data;
   return {
     week_key: w.week.weekKey,
     label: w.week.label,
@@ -30,37 +62,136 @@ function _buildWeeklyPayrollRecord(config, weekKey) {
   };
 }
 
-function _buildDriverPayslipsForWeekRecord(config, weekRecordPayload) {
+/**
+ * Computes every driver's itemized payslip in-memory for a week using shared monthly payloads
+ * (opens overlapping Daily Balance months at most once per week, never once per driver).
+ */
+function _buildDriverPayslipsInMemory_(weekData, monthPayloadMap, config) {
   var out = [];
-  var w = weekRecordPayload;
-  if (!w || !w.settingsRows || !w.week) return out;
+  if (!weekData || !weekData.settingsRows || !weekData.week) return out;
 
-  for (var i = 0; i < w.settingsRows.length; i++) {
-    var drv = w.settingsRows[i];
-    if (!drv || !drv.driverName) continue;
-    try {
-      var fullSlip = getDriverPayslipData(config, w.week.weekKey, drv.driverName, { forceRefresh: false, skipIndexSync: true }).data;
-      var cleanSummary = Object.assign({}, fullSlip.summary || {});
-      delete cleanSummary.companyFee;
-      out.push({
-        week_key: w.week.weekKey,
-        driver_name: drv.driverName,
-        pay_period_start: w.week.payPeriodStart || null,
-        pay_period_end: w.week.payPeriodEnd || null,
-        payload: {
-          week: fullSlip.week,
-          driverName: fullSlip.driverName,
-          activeRate: fullSlip.activeRate,
-          isOverride: fullSlip.isOverride,
-          promoPaymentsTaken: fullSlip.promoPaymentsTaken,
-          dailyItems: fullSlip.dailyItems || [],
-          deductions: fullSlip.deductions || [],
-          summary: cleanSummary
+  var advByDriver = {};
+  var advList = weekData.advances || [];
+  for (var a = 0; a < advList.length; a++) {
+    var adv = advList[a];
+    var ak = String(adv.driverName || "").trim().toLowerCase();
+    if (!advByDriver[ak]) advByDriver[ak] = { amt: 0, fee: 0 };
+    advByDriver[ak].amt += Number(adv.amount || 0);
+    advByDriver[ak].fee += Number(adv.fee || 0);
+  }
+
+  var startIso = weekData.week.payPeriodStart;
+  var endIso = weekData.week.payPeriodEnd;
+  var monthlyDocs = [];
+  if (startIso && endIso) {
+    var startMk = startIso.slice(0, 7);
+    var endMk = endIso.slice(0, 7);
+    var mKeys = startMk === endMk ? [startMk] : [startMk, endMk];
+    for (var m = 0; m < mKeys.length; m++) {
+      var mk = mKeys[m];
+      var mDoc = monthPayloadMap && monthPayloadMap[mk];
+      if (!mDoc) {
+        try {
+          mDoc = getDailyBalanceMonthData(config, mk, { forceRefresh: false, skipIndexSync: true }).data;
+          if (monthPayloadMap && mDoc) monthPayloadMap[mk] = mDoc;
+        } catch (e) {
+          mDoc = null;
         }
-      });
-    } catch (e) {
-      // Skip driver row if payslip build fails cleanly
+      }
+      if (mDoc && mDoc.rows) monthlyDocs.push(mDoc);
     }
+  }
+
+  for (var i = 0; i < weekData.settingsRows.length; i++) {
+    var drv = weekData.settingsRows[i];
+    if (!drv || !drv.driverName) continue;
+    var targetNorm = String(drv.driverName).trim().toLowerCase();
+    var advInfo = advByDriver[targetNorm] || { amt: 0, fee: 0 };
+    var advancesAmt = roundToTwo(advInfo.amt);
+    var advancesFee = roundToTwo(advInfo.fee);
+
+    var dailyItems = [];
+    if (startIso && endIso) {
+      for (var dIdx = 0; dIdx < monthlyDocs.length; dIdx++) {
+        var rows = monthlyDocs[dIdx].rows || [];
+        for (var rIdx = 0; rIdx < rows.length; rIdx++) {
+          var row = rows[rIdx];
+          if (String(row.driver || "").trim().toLowerCase() === targetNorm && row.isoDate >= startIso && row.isoDate <= endIso) {
+            var pNoToll = roundToTwo(row.grossFare - row.tolls);
+            var dPay = roundToTwo(pNoToll * drv.effectiveRate);
+            var dTot = roundToTwo(dPay + row.tolls);
+            dailyItems.push({
+              isoDate: row.isoDate,
+              dayLabel: row.rawDateLabel,
+              trips: row.trips,
+              grossFare: row.grossFare,
+              tolls: row.tolls,
+              priceNoToll: pNoToll,
+              driverPay: dPay,
+              driverTotal: dTot,
+              cash: row.cash,
+              creditDebit: row.creditDebit,
+              balance: row.balance
+            });
+          }
+        }
+      }
+      dailyItems.sort(function (x, y) { return x.isoDate.localeCompare(y.isoDate); });
+    }
+
+    var deductions = [];
+    if (drv.cashCollected !== 0) {
+      deductions.push({ label: "Cash Collected", category: "cash", amount: -Math.abs(drv.cashCollected) });
+    }
+    if (drv.creditsDebits !== 0) {
+      deductions.push({ label: "Credits & Debits", category: "credit_debit", amount: drv.creditsDebits });
+    }
+    if (advancesAmt > 0) {
+      deductions.push({ label: "Cash Advances", category: "advance", amount: -Math.abs(advancesAmt) });
+    }
+    if (advancesFee > 0) {
+      deductions.push({ label: "Advance Processing Fee (3%)", category: "advance_fee", amount: -Math.abs(advancesFee) });
+    }
+    if (drv.loanDeduction > 0) {
+      deductions.push({ label: "Loan Installment Deduction", category: "loan", amount: -Math.abs(drv.loanDeduction) });
+    }
+    if (drv.refundsAdditions !== 0) {
+      deductions.push({ label: "Refunds / Additions", category: "refund", amount: drv.refundsAdditions });
+    }
+
+    var totalTrips = 0;
+    for (var t = 0; t < dailyItems.length; t++) totalTrips += dailyItems[t].trips;
+
+    out.push({
+      week_key: weekData.week.weekKey,
+      driver_name: drv.driverName,
+      pay_period_start: startIso || null,
+      pay_period_end: endIso || null,
+      payload: {
+        week: weekData.week,
+        driverName: drv.driverName,
+        activeRate: drv.effectiveRate,
+        isOverride: drv.manualOverridePct !== null,
+        promoPaymentsTaken: drv.promoPaymentsTaken,
+        dailyItems: dailyItems,
+        deductions: deductions,
+        summary: {
+          trips: totalTrips,
+          grossFare: drv.grossFare,
+          tolls: drv.tolls,
+          priceNoToll: drv.priceNoToll,
+          driverPay: drv.driverPay,
+          driverTotal: drv.driverTotal,
+          cashCollected: drv.cashCollected,
+          creditsDebits: drv.creditsDebits,
+          refundsAdditions: drv.refundsAdditions,
+          advancesAmount: advancesAmt,
+          advancesFee: advancesFee,
+          loanDeduction: drv.loanDeduction,
+          driverBalance: drv.driverBalance
+        }
+      }
+    });
   }
   return out;
 }
@@ -76,14 +207,15 @@ function syncPortalToSupabase(config, options) {
     syncRes = refreshPortalIndexAndCache(config, Boolean(opts.forceFullRebuild));
   }
 
-  var ssAdmin = getAdminSpreadsheet(config);
-  var indexEntries = readDriveIndex(ssAdmin);
+  var ssAdmin = (syncRes && syncRes.indexEntries && syncRes.allRollupRows) ? null : getAdminSpreadsheet(config);
+  var indexEntries = (syncRes && syncRes.indexEntries) ? syncRes.indexEntries : readDriveIndex(ssAdmin);
   var allMonthKeys = syncRes && syncRes.allMonthKeys
     ? syncRes.allMonthKeys
     : indexEntries.filter(function (e) { return e.kind === "daily_month"; }).map(function (e) { return e.key; });
   var allWeekKeys = syncRes && syncRes.allWeekKeys
     ? syncRes.allWeekKeys
     : indexEntries.filter(function (e) { return e.kind === "weekly_payroll"; }).map(function (e) { return e.key; });
+  var rollupRowsAll = (syncRes && syncRes.allRollupRows) ? syncRes.allRollupRows : readFleetRollupCacheRows(ssAdmin);
 
   if (opts.backfillKind === "dispatch") {
     var dispOffset = Math.max(0, Number(opts.offset || 0));
@@ -91,7 +223,6 @@ function syncPortalToSupabase(config, options) {
     var effSlice = allMonthKeys.slice(dispOffset, dispOffset + dispLimit);
     var wtData = config.workingTimeSpreadsheetId ? readWorkingTimeSpreadsheetOnce_(config, warnings) : null;
     var dispatchPayrolls = dispOffset === 0 ? buildDispatchPayrollRecords(config, warnings, wtData) : [];
-    var rollupRowsAll = readFleetRollupCacheRows(ssAdmin);
     var perfSnap = computeRollingPerformanceKpis(rollupRowsAll, 6);
     var effAll = buildDispatchEfficiencyRecords(config, effSlice, null, warnings, wtData);
     return {
@@ -135,7 +266,7 @@ function syncPortalToSupabase(config, options) {
       } else {
         var wkRec = _buildWeeklyPayrollRecord(config, slice[i]);
         weeklyBatch.push(wkRec);
-        driverPayslipBatch = driverPayslipBatch.concat(_buildDriverPayslipsForWeekRecord(config, wkRec.payload));
+        driverPayslipBatch = driverPayslipBatch.concat(_buildDriverPayslipsInMemory_(wkRec.payload, dailyPayloadMap, config));
       }
     }
 
@@ -163,16 +294,10 @@ function syncPortalToSupabase(config, options) {
     };
   }
 
-  // Incremental snapshots + changed months/weeks (plus latest week/month safety net)
-  var overviewRes = getFleetOverviewData(config, { forceRefresh: true, skipIndexSync: true }).data;
-  var monthsMeta = listDailyBalanceMonths(config, { forceRefresh: true, skipIndexSync: true }).data;
-  var weeksMeta = listPayrollWeeksData(config, { forceRefresh: true, skipIndexSync: true }).data;
-  var ledgersRes = getLedgersData(config, { forceRefresh: true }).data;
-  var healthRes = getSystemHealthData(config);
-  var perfKpis = computeRollingPerformanceKpis(readFleetRollupCacheRows(ssAdmin), 6);
-
+  var forceRebuild = Boolean(opts.forceFullRebuild);
+  var preloadedParsedByKey = (syncRes && syncRes.parsedMonthlyByKey) || {};
   var changedMonths = (syncRes && syncRes.changedMonthKeys) ? syncRes.changedMonthKeys.slice() : [];
-  if (allMonthKeys.length > 0 && changedMonths.indexOf(allMonthKeys[0]) === -1) {
+  if (forceRebuild && allMonthKeys.length > 0 && changedMonths.indexOf(allMonthKeys[0]) === -1) {
     changedMonths.unshift(allMonthKeys[0]);
   }
   if (changedMonths.length > 5) {
@@ -180,7 +305,7 @@ function syncPortalToSupabase(config, options) {
   }
 
   var changedWeeks = (syncRes && syncRes.changedWeekKeys) ? syncRes.changedWeekKeys.slice() : [];
-  if (allWeekKeys.length > 0 && changedWeeks.indexOf(allWeekKeys[0]) === -1) {
+  if (forceRebuild && allWeekKeys.length > 0 && changedWeeks.indexOf(allWeekKeys[0]) === -1) {
     changedWeeks.unshift(allWeekKeys[0]);
   }
   if (changedWeeks.length > 6) {
@@ -190,22 +315,53 @@ function syncPortalToSupabase(config, options) {
   var dailyRecords = [];
   var monthPayloadMap = {};
   for (var dmIdx = 0; dmIdx < changedMonths.length; dmIdx++) {
-    var dRec = _buildDailyMonthRecord(config, changedMonths[dmIdx]);
+    var dRec = _buildDailyMonthRecord(config, changedMonths[dmIdx], preloadedParsedByKey, indexEntries);
     dailyRecords.push(dRec);
     monthPayloadMap[dRec.month_key] = dRec.payload;
   }
 
-  var wtBundle = config.workingTimeSpreadsheetId ? readWorkingTimeSpreadsheetOnce_(config, warnings) : null;
-  var dispatchEffRecords = buildDispatchEfficiencyRecords(config, changedMonths, monthPayloadMap, warnings, wtBundle);
+  // Always refresh Dispatch Efficiency & Payroll for the active recent period(s) using single-read WT (top 2 tabs on incremental refresh)
+  var effTargetMonths = changedMonths.length > 0 ? changedMonths.slice() : (allMonthKeys.length > 0 ? [allMonthKeys[0]] : []);
+  var wtBundle = config.workingTimeSpreadsheetId
+    ? readWorkingTimeSpreadsheetOnce_(config, warnings, forceRebuild ? {} : { maxRecentTabs: 2 })
+    : null;
+  var dispatchEffRecords = buildDispatchEfficiencyRecords(config, effTargetMonths, monthPayloadMap, warnings, wtBundle);
   var dispatchPayRecords = config.workingTimeSpreadsheetId ? buildDispatchPayrollRecords(config, warnings, wtBundle) : [];
 
   var weeklyRecords = [];
   var driverPayslips = [];
+  var weekDataMap = {};
   for (var wkIdx = 0; wkIdx < changedWeeks.length; wkIdx++) {
     var wRec = _buildWeeklyPayrollRecord(config, changedWeeks[wkIdx]);
     weeklyRecords.push(wRec);
-    driverPayslips = driverPayslips.concat(_buildDriverPayslipsForWeekRecord(config, wRec.payload));
+    weekDataMap[wRec.week_key] = wRec.payload;
+    driverPayslips = driverPayslips.concat(_buildDriverPayslipsInMemory_(wRec.payload, monthPayloadMap, config));
   }
+
+  // Reuse cached/single-open data for snapshots
+  var ledgersRes = getLedgersData(config, { forceRefresh: true }).data;
+  var latestWeekKey = allWeekKeys.length > 0 ? allWeekKeys[0] : null;
+  var latestWeekData = latestWeekKey
+    ? (weekDataMap[latestWeekKey] || getWeeklyPayrollData(config, latestWeekKey, { forceRefresh: false, skipIndexSync: true }).data)
+    : null;
+  var overviewRes = getFleetOverviewData(config, {
+    forceRefresh: true,
+    skipIndexSync: true,
+    indexEntries: indexEntries,
+    rollupRows: rollupRowsAll,
+    ledgersData: ledgersRes,
+    latestWeekData: latestWeekData
+  }).data;
+  var monthsMeta = indexEntries
+    .filter(function (e) { return e.kind === "daily_month"; })
+    .sort(function (a, b) { return b.key.localeCompare(a.key); })
+    .map(_formatMonthMeta);
+  var weeksMeta = indexEntries
+    .filter(function (e) { return e.kind === "weekly_payroll"; })
+    .sort(function (a, b) { return (b.periodEnd || b.modifiedTime).localeCompare(a.periodEnd || a.modifiedTime); })
+    .map(_formatWeekMeta);
+  var healthRes = getSystemHealthData(config, { indexEntries: indexEntries, rollupRows: rollupRowsAll });
+  var perfKpis = computeRollingPerformanceKpis(rollupRowsAll, 6);
 
   var snapshots = [
     { snapshot_key: "overview", min_role: "dispatcher", payload: overviewRes },
