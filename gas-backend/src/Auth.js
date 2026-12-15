@@ -5,7 +5,7 @@
  * Works identically in Google Apps Script V8 and Node.js Vitest suites.
  */
 
-var ALLOWED_PORTAL_ROLES = ["owner", "admin", "ops", "dispatcher"];
+var ALLOWED_PORTAL_ROLES = ["owner", "admin", "ops", "dispatcher", "driver"];
 var PASSWORD_HASH_ITERATIONS = 10000;
 var SESSION_TTL_SECONDS = 8 * 60 * 60; // 8 hours
 

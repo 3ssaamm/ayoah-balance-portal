@@ -1,0 +1,82 @@
+import { describe, it, expect } from "vitest";
+import analytics from "../src/DispatchAnalyticsService.js";
+import paySvc from "../src/DispatchPayrollService.js";
+
+describe("DispatchAnalyticsService.js — V2 Pillar D Dispatch Efficiency & Performance KPIs", () => {
+  it("computes exact calendar dispatch hours (M/T/W/F=39, Thu=29, Sat=10, Sun=0)", () => {
+    // December 2026: 31 days (4 Sun, 4 Mon, 5 Tue, 5 Wed, 5 Thu, 4 Fri, 4 Sat)
+    // Hours = 4*39 + 5*39 + 5*39 + 5*29 + 4*39 + 4*10 = 156 + 195 + 195 + 145 + 156 + 40 = 887
+    const decHrs = analytics.computeCalendarDispatchHours(2026, 12);
+    expect(decHrs).toBe(887);
+  });
+
+  it("parses Working Time sheet columns (WT, OT, DR) and computes efficiency ratios", () => {
+    const grid = [
+      ["Date", "Layla WT", "Layla OT", "Samir WT", "Samir OT", "DriverPool DR", "MANAGEMENT SUMMARY", "Extra"],
+      ["Dec 1", 8, 1, 8, 0, 10, "ignored", ""],
+      ["TOTAL", 160, 12, 170, 8, 40, 999, ""],
+      ["Hour Rate", 110, "", 95, "", 150, "", ""],
+      ["Compensation", 19240, "", 17290, "", 3000, "", ""]
+    ];
+    const parsed = analytics.parseWorkingTimeSheetTab(grid, "December 26");
+    expect(parsed.employees.length).toBe(3);
+    expect(parsed.employees[0].totalWT).toBe(160);
+    expect(parsed.employees[0].totalOT).toBe(12);
+    expect(parsed.employees[2].isDR).toBe(true);
+    expect(parsed.employees[2].baseComp).toBe(3000);
+
+    const monthEff = analytics.computeDispatchEfficiencyMonth(
+      {
+        month: { monthKey: "2026-12", label: "December 2026", year: 2026, month: 12 },
+        totals: { hours: 1000, trips: 2000 },
+        driverSummaries: [
+          { driver: "Driver A", hours: 600, trips: 1200 },
+          { driver: "Driver B", hours: 400, trips: 800 }
+        ]
+      },
+      { standardHours: 480, overtimeHours: 20, source: "timesheet", label: "Timesheet" }
+    );
+
+    expect(monthEff.totalDispatchHours).toBe(500);
+    expect(monthEff.fleetDispatchRatio).toBe(0.5);
+    expect(monthEff.supportMinsPerRoadHour).toBe(30);
+    expect(monthEff.driverLeverageRatio).toBe(2);
+    expect(monthEff.drivers[0].allocatedDispatchHours).toBe(300);
+    expect(monthEff.drivers[0].shareOfFleetPct).toBe(60);
+  });
+
+  it("computes rolling Performance-Reports KPI benchmarks cleanly", () => {
+    const kpis = analytics.computeRollingPerformanceKpis([
+      { monthKey: "2026-10", isoDate: "2026-10-05", totalCredit: 10000, hoursWorked: 200, trips: 400 },
+      { monthKey: "2026-11", isoDate: "2026-11-02", totalCredit: 12000, hoursWorked: 240, trips: 480 }
+    ]);
+    expect(kpis.monthsAnalyzed).toBe(2);
+    expect(kpis.latestMomGrowthPct).toBe(20);
+    expect(kpis.driverAvgHourlyGross).toBe(50);
+    expect(kpis.tripsPerDriverHour).toBe(2);
+  });
+});
+
+describe("DispatchPayrollService.js — V2 Pillar E EGP Bonus Distribution", () => {
+  it("distributes 2x shares to leaders, 1x to dispatchers, 0 to DR & excluded staff", () => {
+    const res = paySvc.computeDispatchPayrollWithBonus(
+      [
+        { name: "Nour", isDR: false, totalWT: 160, totalOT: 0, rate: 100, baseComp: 16000 },
+        { name: "Muhammad", isDR: false, totalWT: 160, totalOT: 10, rate: 100, baseComp: 17500 },
+        { name: "Mariam", isDR: false, totalWT: 150, totalOT: 0, rate: 90, baseComp: 13500 },
+        { name: "Mohanad", isDR: false, totalWT: 140, totalOT: 0, rate: 90, baseComp: 12600 },
+        { name: "DriversAdj", isDR: true, totalWT: 40, totalOT: 0, rate: 150, baseComp: 3000 }
+      ],
+      { bonusUsdPool: 200, usdToEgpRate: 50, leaders: ["nour", "muhammad"], excluded: ["mohanad"] }
+    );
+    // Shares: Nour(2) + Muhammad(2) + Mariam(1) = 5 shares -> EGP 10,000 / 5 = EGP 2,000/share
+    expect(res.totalEgpPool).toBe(10000);
+    expect(res.employees[0].bonus).toBe(4000);
+    expect(res.employees[1].bonus).toBe(4000);
+    expect(res.employees[2].bonus).toBe(2000);
+    expect(res.employees[3].bonus).toBe(0); // excluded
+    expect(res.employees[4].bonus).toBe(0); // DR
+    expect(res.employees[4].displayWT).toBe(20);
+    expect(res.totals.bonus).toBe(10000);
+  });
+});

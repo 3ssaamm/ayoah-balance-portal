@@ -27,6 +27,34 @@ interface WeeklyPayrollUpsert {
   synced_at?: string;
 }
 
+interface DispatchEfficiencyUpsert {
+  month_key: string;
+  label: string;
+  year: number;
+  month: number;
+  payload: unknown;
+  synced_at?: string;
+}
+
+interface DispatchPayrollUpsert {
+  period_key: string;
+  label: string;
+  modified_time?: string | null;
+  payload: unknown;
+  synced_at?: string;
+}
+
+interface DriverPayslipUpsert {
+  week_key: string;
+  driver_name: string;
+  pay_period_start?: string | null;
+  pay_period_end?: string | null;
+  payload: unknown;
+  synced_at?: string;
+}
+
+const VALID_ROLES = new Set(["owner", "admin", "ops", "dispatcher", "driver"]);
+
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -141,14 +169,54 @@ Deno.serve(async (req: Request) => {
   const nowIso = new Date().toISOString();
 
   try {
+    if (action === "list_users") {
+      const listRes = await fetch(
+        `${supabaseUrl}/auth/v1/admin/users?page=1&per_page=200`,
+        { headers: serviceHeaders(serviceKey) }
+      );
+      if (!listRes.ok) {
+        throw new Error(`Admin users list failed (${listRes.status})`);
+      }
+      const listJson = (await listRes.json()) as {
+        users?: Array<{
+          id: string;
+          email?: string;
+          created_at?: string;
+          last_sign_in_at?: string | null;
+          app_metadata?: { role?: string; display_name?: string; driver_name?: string | null };
+        }>;
+      };
+      const users = (listJson.users || []).map((u) => ({
+        userId: u.id,
+        email: String(u.email || "").toLowerCase(),
+        displayName: String(u.app_metadata?.display_name || u.email || "Portal User"),
+        role: String(u.app_metadata?.role || "ops").toLowerCase(),
+        driverName: u.app_metadata?.driver_name || null,
+        createdAt: u.created_at || nowIso,
+        lastSignInAt: u.last_sign_in_at || null
+      }));
+      return jsonResponse(200, { ok: true, data: { users } });
+    }
+
     if (action === "bootstrap_owner" || action === "upsert_user") {
       const email = String(body.email || "").trim().toLowerCase();
       const password = String(body.password || "");
-      const displayName = String(body.displayName || "AYOAH Owner").trim();
+      const displayName = String(body.displayName || "AYOAH User").trim();
       const role = String(body.role || "ops").trim().toLowerCase();
-      if (!email || !["owner", "admin", "ops", "dispatcher"].includes(role)) {
+      const driverName = body.driverName ? String(body.driverName).trim() : null;
+
+      if (!email || !VALID_ROLES.has(role)) {
         return jsonResponse(400, { ok: false, error: { code: "BAD_REQUEST", message: "Valid email and role required." } });
       }
+      if (role === "driver" && !driverName) {
+        return jsonResponse(400, { ok: false, error: { code: "BAD_REQUEST", message: "Driver name is required for driver accounts." } });
+      }
+
+      const appMeta: Record<string, unknown> = {
+        role,
+        display_name: displayName,
+        driver_name: role === "driver" ? driverName : null
+      };
 
       const listRes = await fetch(
         `${supabaseUrl}/auth/v1/admin/users?page=1&per_page=200`,
@@ -163,7 +231,7 @@ Deno.serve(async (req: Request) => {
       if (existing) {
         const updatePayload: Record<string, unknown> = {
           email_confirm: true,
-          app_metadata: { role, display_name: displayName }
+          app_metadata: appMeta
         };
         if (password) updatePayload.password = password;
         const updRes = await fetch(`${supabaseUrl}/auth/v1/admin/users/${existing.id}`, {
@@ -172,7 +240,10 @@ Deno.serve(async (req: Request) => {
           body: JSON.stringify(updatePayload)
         });
         if (!updRes.ok) throw new Error(`User update failed (${updRes.status}): ${await updRes.text()}`);
-        return jsonResponse(200, { ok: true, data: { userId: existing.id, email, role, mode: "updated" } });
+        return jsonResponse(200, {
+          ok: true,
+          data: { userId: existing.id, email, displayName, role, driverName, mode: "updated" }
+        });
       }
 
       if (!password || password.length < 10) {
@@ -185,15 +256,37 @@ Deno.serve(async (req: Request) => {
           email,
           password,
           email_confirm: true,
-          app_metadata: { role, display_name: displayName }
+          app_metadata: appMeta
         })
       });
       if (!createRes.ok) throw new Error(`User create failed (${createRes.status}): ${await createRes.text()}`);
       const created = (await createRes.json()) as { id?: string; user?: { id?: string } };
       return jsonResponse(200, {
         ok: true,
-        data: { userId: created.id || created.user?.id || "", email, role, mode: "created" }
+        data: { userId: created.id || created.user?.id || "", email, displayName, role, driverName, mode: "created" }
       });
+    }
+
+    if (action === "get_driver_payslip") {
+      const weekKey = String(body.weekKey || "").trim();
+      const driverName = String(body.driverName || "").trim();
+      if (!weekKey || !driverName) {
+        return jsonResponse(400, { ok: false, error: { code: "BAD_REQUEST", message: "weekKey and driverName are required." } });
+      }
+      const q = `${supabaseUrl}/rest/v1/portal_driver_payslips?week_key=eq.${encodeURIComponent(weekKey)}&driver_name=ilike.${encodeURIComponent(driverName)}&select=payload&limit=1`;
+      const res = await fetch(q, { headers: serviceHeaders(serviceKey) });
+      if (!res.ok) throw new Error(`Driver payslip query failed (${res.status})`);
+      const rows = (await res.json()) as Array<{ payload?: Record<string, unknown> }>;
+      if (!rows.length || !rows[0].payload) {
+        return jsonResponse(404, { ok: false, error: { code: "NOT_FOUND", message: "Payslip not found." } });
+      }
+      const slip = { ...rows[0].payload };
+      if (slip.summary && typeof slip.summary === "object") {
+        const cleanSummary = { ...(slip.summary as Record<string, unknown>) };
+        delete cleanSummary.companyFee;
+        slip.summary = cleanSummary;
+      }
+      return jsonResponse(200, { ok: true, data: slip });
     }
 
     if (action === "append_audit") {
@@ -218,6 +311,15 @@ Deno.serve(async (req: Request) => {
       const snapshots = Array.isArray(body.snapshots) ? (body.snapshots as SnapshotUpsert[]) : [];
       const dailyMonths = Array.isArray(body.dailyMonths) ? (body.dailyMonths as DailyMonthUpsert[]) : [];
       const weeklyPayrolls = Array.isArray(body.weeklyPayrolls) ? (body.weeklyPayrolls as WeeklyPayrollUpsert[]) : [];
+      const dispatchEfficiency = Array.isArray(body.dispatchEfficiency)
+        ? (body.dispatchEfficiency as DispatchEfficiencyUpsert[])
+        : [];
+      const dispatchPayrolls = Array.isArray(body.dispatchPayrolls)
+        ? (body.dispatchPayrolls as DispatchPayrollUpsert[])
+        : [];
+      const driverPayslips = Array.isArray(body.driverPayslips)
+        ? (body.driverPayslips as DriverPayslipUpsert[])
+        : [];
       const syncStatus = body.syncStatus as Record<string, unknown> | undefined;
 
       await upsertRest(
@@ -241,9 +343,31 @@ Deno.serve(async (req: Request) => {
         "week_key",
         weeklyPayrolls.map((w) => ({ ...w, synced_at: nowIso }))
       );
+      await upsertRest(
+        supabaseUrl,
+        serviceKey,
+        "portal_dispatch_efficiency",
+        "month_key",
+        dispatchEfficiency.map((de) => ({ ...de, synced_at: nowIso }))
+      );
+      await upsertRest(
+        supabaseUrl,
+        serviceKey,
+        "portal_dispatch_payrolls",
+        "period_key",
+        dispatchPayrolls.map((dp) => ({ ...dp, synced_at: nowIso }))
+      );
+      await upsertRest(
+        supabaseUrl,
+        serviceKey,
+        "portal_driver_payslips",
+        "week_key,driver_name",
+        driverPayslips.map((sl) => ({ ...sl, synced_at: nowIso }))
+      );
 
       if (Array.isArray(body.keepMonthKeys) && body.keepMonthKeys.length > 0) {
         await pruneMissingKeys(supabaseUrl, serviceKey, "portal_daily_months", "month_key", body.keepMonthKeys as string[]);
+        await pruneMissingKeys(supabaseUrl, serviceKey, "portal_dispatch_efficiency", "month_key", body.keepMonthKeys as string[]);
       }
       if (Array.isArray(body.keepWeekKeys) && body.keepWeekKeys.length > 0) {
         await pruneMissingKeys(supabaseUrl, serviceKey, "portal_weekly_payrolls", "week_key", body.keepWeekKeys as string[]);
@@ -270,7 +394,10 @@ Deno.serve(async (req: Request) => {
           syncedAt: nowIso,
           snapshotsUpserted: snapshots.length,
           dailyMonthsUpserted: dailyMonths.length,
-          weeklyPayrollsUpserted: weeklyPayrolls.length
+          weeklyPayrollsUpserted: weeklyPayrolls.length,
+          dispatchEfficiencyUpserted: dispatchEfficiency.length,
+          dispatchPayrollsUpserted: dispatchPayrolls.length,
+          driverPayslipsUpserted: driverPayslips.length
         }
       });
     }

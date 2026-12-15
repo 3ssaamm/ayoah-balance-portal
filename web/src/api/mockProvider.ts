@@ -9,7 +9,12 @@ import type {
   DailyBalanceMonthMeta,
   DailyBalanceMonthResponse,
   DailyBalanceRow,
+  DispatchEfficiencyMonth,
+  DispatchEfficiencyResponse,
+  DispatchPayrollPeriod,
+  DispatchPayrollResponse,
   DriveIndexEntry,
+  DriverMyPayslipsResponse,
   DriverPayslipDetail,
   DriverPromoRecord,
   FleetOverviewResponse,
@@ -19,7 +24,10 @@ import type {
   PayslipDailyItem,
   PayslipDeductionItem,
   PortalAction,
+  PortalRole,
+  PortalUserRecord,
   RollupPoint,
+  SharedDriverPayslipView,
   SystemHealthResponse,
   WeeklyPayrollMeta,
   WeeklyPayrollResponse,
@@ -545,6 +553,165 @@ function buildSystemHealthResponse(): SystemHealthResponse {
 
 let lastMockSyncedAt = new Date().toISOString();
 
+const MOCK_PORTAL_USERS: PortalUserRecord[] = [
+  {
+    userId: "sandbox_owner",
+    email: "owner.demo@ayoah-sandbox.local",
+    displayName: "Fleet Owner (Demo)",
+    role: "owner",
+    driverName: null,
+    createdAt: "2026-10-01T10:00:00Z",
+    lastSignInAt: "2026-12-14T19:20:00Z"
+  },
+  {
+    userId: "sandbox_admin",
+    email: "demo.ops@ayoah-sandbox.local",
+    displayName: "AYOAH Demo Admin",
+    role: "admin",
+    driverName: null,
+    createdAt: "2026-10-05T14:30:00Z",
+    lastSignInAt: "2026-12-15T01:05:00Z"
+  },
+  {
+    userId: "sandbox_driver",
+    email: "marcus.driver@ayoah-sandbox.local",
+    displayName: "Marcus Vance",
+    role: "driver",
+    driverName: "Marcus Vance",
+    createdAt: "2026-11-23T09:00:00Z",
+    lastSignInAt: "2026-12-12T18:10:00Z"
+  }
+];
+
+function buildMockDispatchEfficiency(monthKey?: string): DispatchEfficiencyResponse {
+  const targetMeta = MONTHS_META.find((m) => m.monthKey === monthKey) || MONTHS_META[0];
+  const daily = buildDailyMonthResponse(targetMeta.monthKey);
+  const totalDriverHours = daily.totals.hours;
+  const totalTrips = daily.totals.trips;
+  const daysInMonth = targetMeta.month === 12 ? 31 : targetMeta.month === 11 ? 30 : 31;
+  const standardDispatchHours = targetMeta.month === 12 ? 328 : 495;
+  const overtimeHours = targetMeta.month === 12 ? 12 : 18;
+  const totalDispatchHours = standardDispatchHours + overtimeHours;
+  const fleetDispatchRatio = totalDriverHours > 0 ? Number((totalDispatchHours / totalDriverHours).toFixed(4)) : 0;
+  const supportMinsPerRoadHour = round2(fleetDispatchRatio * 60);
+  const driverLeverageRatio = totalDispatchHours > 0 ? Number((totalDriverHours / totalDispatchHours).toFixed(2)) : 0;
+  const estConcurrentCars = totalDriverHours > 0 ? Number(((totalDriverHours / daysInMonth) / 20).toFixed(2)) : 0;
+  const liveCarsPerDispatcher = Number((estConcurrentCars / 1.95).toFixed(2));
+
+  const selectedMonth: DispatchEfficiencyMonth = {
+    monthKey: targetMeta.monthKey,
+    label: targetMeta.label,
+    year: targetMeta.year,
+    month: targetMeta.month,
+    daysInMonth,
+    laborSource: "timesheet",
+    laborSourceLabel: `Synthetic Timesheet (${targetMeta.label})`,
+    totalDriverHours,
+    standardDispatchHours,
+    overtimeHours,
+    totalDispatchHours,
+    fleetDispatchRatio,
+    supportMinsPerRoadHour,
+    driverLeverageRatio,
+    estConcurrentCars,
+    liveCarsPerDispatcher,
+    operatingWindowHours: 20,
+    avgConcurrentDispatchers: 1.95,
+    totalTrips,
+    drivers: daily.driverSummaries.map((d) => {
+      const alloc = round2(d.hours * fleetDispatchRatio);
+      return {
+        driverName: d.driver,
+        driverHours: d.hours,
+        shareOfFleetPct: totalDriverHours > 0 ? Number(((d.hours / totalDriverHours) * 100).toFixed(1)) : 0,
+        allocatedDispatchHours: alloc,
+        completedTrips: d.trips,
+        tripsPerDriverHour: d.hours > 0 ? Number((d.trips / d.hours).toFixed(2)) : 0,
+        tripsPerDispatchHour: alloc > 0 ? Number((d.trips / alloc).toFixed(2)) : 0
+      };
+    })
+  };
+
+  const ov = buildFleetOverviewResponse();
+  const series = ov.monthlySeries.map((m, idx, arr) => {
+    const prev = idx > 0 ? arr[idx - 1] : null;
+    const momGrowthPct = prev && prev.totalCredit > 0 ? Number((((m.totalCredit - prev.totalCredit) / prev.totalCredit) * 100).toFixed(2)) : null;
+    const days = idx === 2 ? 7 : 30;
+    const weeks = idx === 2 ? 1 : 4;
+    return {
+      monthKey: m.period,
+      label: m.label,
+      grossCredit: m.totalCredit,
+      momGrowthPct,
+      activeWeeks: weeks,
+      activeDays: days,
+      avgWeeklyGross: round2(m.totalCredit / weeks),
+      avgDailyGross: round2(m.totalCredit / days),
+      totalHours: m.hoursWorked,
+      totalTrips: m.trips,
+      driverAvgHourlyGross: m.hoursWorked > 0 ? round2(m.totalCredit / m.hoursWorked) : 0,
+      tripsPerDriverHour: m.hoursWorked > 0 ? Number((m.trips / m.hoursWorked).toFixed(2)) : 0
+    };
+  });
+  const latest = series[series.length - 1];
+
+  return {
+    availableMonths: MONTHS_META.map((m) => ({ monthKey: m.monthKey, label: m.label, year: m.year, month: m.month })),
+    selectedMonth,
+    performanceKpis: {
+      monthsAnalyzed: series.length,
+      latestMomGrowthPct: latest?.momGrowthPct ?? null,
+      avgWeeklyGross: latest?.avgWeeklyGross ?? 0,
+      avgDailyGross: latest?.avgDailyGross ?? 0,
+      driverAvgHourlyGross: latest?.driverAvgHourlyGross ?? 0,
+      tripsPerDriverHour: latest?.tripsPerDriverHour ?? 0,
+      series
+    }
+  };
+}
+
+let mockDispatchPeriods: DispatchPayrollPeriod[] = [
+  {
+    periodKey: "2026-12",
+    label: "December 2026",
+    sheetName: "December 26",
+    modifiedTime: "2026-12-12T18:00:00Z",
+    bonusUsdPool: 200,
+    usdToEgpRate: 50,
+    totalEgpPool: 10000,
+    employees: [
+      { name: "Layla Dispatch", isDR: false, totalWT: 160, displayWT: 160, totalOT: 12, rate: 110, baseComp: 19240, bonus: 4000, totalComp: 23240, isLeader: true, isExcludedFromBonus: false },
+      { name: "Samir Shift", isDR: false, totalWT: 170, displayWT: 170, totalOT: 8, rate: 95, baseComp: 17290, bonus: 2000, totalComp: 19290, isLeader: false, isExcludedFromBonus: false },
+      { name: "Rana Ops", isDR: false, totalWT: 168, displayWT: 168, totalOT: 6, rate: 95, baseComp: 16815, bonus: 2000, totalComp: 18815, isLeader: false, isExcludedFromBonus: false },
+      { name: "Ziad Trainee", isDR: false, totalWT: 140, displayWT: 140, totalOT: 0, rate: 80, baseComp: 11200, bonus: 2000, totalComp: 13200, isLeader: false, isExcludedFromBonus: false },
+      { name: "Fleet Driver Adj", isDR: true, totalWT: 40, displayWT: 20, totalOT: 0, rate: 150, baseComp: 3000, bonus: 0, totalComp: 3000, isLeader: false, isExcludedFromBonus: false }
+    ],
+    totals: { totalWT: 658, totalOT: 26, baseComp: 67545, bonus: 10000, totalComp: 77545 },
+    committedAt: "2026-12-12T18:00:00Z"
+  }
+];
+
+function buildMockMyPayslips(weekKey?: string, driverName?: string): DriverMyPayslipsResponse {
+  const targetDriver = driverName || "Marcus Vance";
+  const slip = buildDriverPayslip(weekKey || WEEKS_META[0].weekKey, targetDriver);
+  const { companyFee: _omit, ...safeSummary } = slip.summary;
+  const safeSlip: SharedDriverPayslipView = {
+    week: slip.week,
+    driverName: slip.driverName,
+    activeRate: slip.activeRate,
+    isOverride: slip.isOverride,
+    promoPaymentsTaken: slip.promoPaymentsTaken,
+    dailyItems: slip.dailyItems,
+    deductions: slip.deductions,
+    summary: safeSummary
+  };
+  return {
+    driverName: targetDriver,
+    weeks: WEEKS_META,
+    selectedPayslip: safeSlip
+  };
+}
+
 const DEMO_USER: AuthUser = {
   userId: "sandbox_admin",
   email: "demo.ops@ayoah-sandbox.local",
@@ -569,11 +736,23 @@ export async function handleMockRequest<T>(
     if (!email || !pass) {
       return { ok: false, error: { code: "INVALID_CREDENTIALS", message: "Enter email and password." }, meta };
     }
-    const role = email.includes("ops") ? "ops" : email.includes("owner") ? "owner" : "admin";
+    const role: PortalRole = email.includes("driver")
+      ? "driver"
+      : email.includes("ops")
+      ? "ops"
+      : email.includes("owner")
+      ? "owner"
+      : "admin";
     const resp: LoginResponse = {
       token: `mock_tok_${role}_2026`,
       expiresAt: new Date(Date.now() + 8 * 3600 * 1000).toISOString(),
-      user: { userId: `mock_${role}`, email, displayName: role === "ops" ? "Ops Coordinator" : "Portal Admin", role }
+      user: {
+        userId: `mock_${role}`,
+        email,
+        displayName: role === "driver" ? "Marcus Vance" : role === "ops" ? "Ops Coordinator" : "Portal Admin",
+        role,
+        driverName: role === "driver" ? "Marcus Vance" : null
+      }
     };
     return { ok: true, data: resp as unknown as T, meta };
   }
@@ -607,6 +786,80 @@ export async function handleMockRequest<T>(
   if (action === "driverPayslip") return { ok: true, data: buildDriverPayslip(payload.weekKey as string | undefined, String(payload.driverName || "Marcus Vance")) as unknown as T, meta };
   if (action === "ledgers") return { ok: true, data: buildLedgersResponse() as unknown as T, meta };
   if (action === "systemHealth") return { ok: true, data: buildSystemHealthResponse() as unknown as T, meta };
+  if (action === "listUsers") return { ok: true, data: { users: MOCK_PORTAL_USERS } as unknown as T, meta };
+  if (action === "upsertPortalUser") {
+    const email = String(payload.email || "").trim().toLowerCase();
+    const role = (String(payload.role || "ops").toLowerCase() as PortalRole);
+    const displayName = String(payload.displayName || email);
+    const driverName = payload.driverName ? String(payload.driverName) : null;
+    const idx = MOCK_PORTAL_USERS.findIndex((u) => u.email === email);
+    const nextRec: PortalUserRecord = {
+      userId: idx >= 0 ? MOCK_PORTAL_USERS[idx].userId : `mock_${Date.now()}`,
+      email,
+      displayName,
+      role,
+      driverName,
+      createdAt: idx >= 0 ? MOCK_PORTAL_USERS[idx].createdAt : new Date().toISOString(),
+      lastSignInAt: idx >= 0 ? MOCK_PORTAL_USERS[idx].lastSignInAt : null
+    };
+    if (idx >= 0) MOCK_PORTAL_USERS[idx] = nextRec;
+    else MOCK_PORTAL_USERS.push(nextRec);
+    return { ok: true, data: { ...nextRec, mode: idx >= 0 ? "updated" : "created" } as unknown as T, meta };
+  }
+  if (action === "dispatchEfficiency") {
+    return { ok: true, data: buildMockDispatchEfficiency(payload.monthKey as string | undefined) as unknown as T, meta };
+  }
+  if (action === "dispatchPayroll") {
+    return { ok: true, data: { periods: mockDispatchPeriods } as DispatchPayrollResponse as unknown as T, meta };
+  }
+  if (action === "exchangeRate") {
+    return { ok: true, data: { rate: 49.85, source: "mock", fetchedAt: new Date().toISOString() } as unknown as T, meta };
+  }
+  if (action === "commitDispatchPayroll") {
+    const p = mockDispatchPeriods[0];
+    const bonusUsdPool = Number(payload.bonusUsdPool || 0);
+    const usdToEgpRate = Number(payload.usdToEgpRate || 50);
+    const totalEgpPool = round2(bonusUsdPool * usdToEgpRate);
+    const updated: DispatchPayrollPeriod = {
+      ...p,
+      bonusUsdPool,
+      usdToEgpRate,
+      totalEgpPool,
+      committedAt: new Date().toISOString()
+    };
+    mockDispatchPeriods = [updated];
+    return { ok: true, data: { period: updated, syncedAt: new Date().toISOString() } as unknown as T, meta };
+  }
+  if (action === "createPayslipShareLink") {
+    const wk = String(payload.weekKey || WEEKS_META[0].weekKey);
+    const drv = String(payload.driverName || "Marcus Vance");
+    const mockTok = btoa(JSON.stringify({ weekKey: wk, driverName: drv, exp: Math.floor(Date.now() / 1000) + 7 * 86400 }));
+    return {
+      ok: true,
+      data: {
+        token: mockTok,
+        expiresAt: new Date(Date.now() + 7 * 86400 * 1000).toISOString(),
+        sharePath: `#/payslip-share?token=${encodeURIComponent(mockTok)}`
+      } as unknown as T,
+      meta
+    };
+  }
+  if (action === "getSharedPayslip") {
+    try {
+      const parsed = JSON.parse(atob(String(payload.token || ""))) as { weekKey?: string; driverName?: string; exp?: number };
+      const view = buildMockMyPayslips(parsed.weekKey, parsed.driverName).selectedPayslip;
+      return {
+        ok: true,
+        data: { ...view, expiresAt: parsed.exp ? new Date(parsed.exp * 1000).toISOString() : undefined } as unknown as T,
+        meta
+      };
+    } catch {
+      return { ok: false, error: { code: "UNAUTHORIZED", message: "Invalid mock share token." }, meta };
+    }
+  }
+  if (action === "myPayslips") {
+    return { ok: true, data: buildMockMyPayslips(payload.weekKey as string | undefined, payload.driverName as string | undefined) as unknown as T, meta };
+  }
   if (action === "refreshIndex" || action === "syncSupabase") {
     lastMockSyncedAt = new Date().toISOString();
     return {

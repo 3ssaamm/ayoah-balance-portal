@@ -1,16 +1,21 @@
 import type {
   AuthUser,
   DailyBalanceMonthResponse,
+  DispatchEfficiencyMonth,
+  DispatchPayrollPeriod,
   DriverPayslipDetail,
   PayslipDailyItem,
   PayslipDeductionItem,
   PortalRole,
+  PortalUserRecord,
+  SharedDriverPayslipView,
   SystemHealthResponse,
+  WeeklyPayrollMeta,
   WeeklyPayrollResponse
 } from "../../shared/types/api";
 import type { WorkerEnv } from "./index";
 
-const ALLOWED_ROLES = new Set<PortalRole>(["owner", "admin", "ops", "dispatcher"]);
+const ALLOWED_ROLES = new Set<PortalRole>(["owner", "admin", "ops", "dispatcher", "driver"]);
 
 function roundToTwo(n: number): number {
   return Math.round((Number(n) || 0) * 100) / 100;
@@ -71,7 +76,8 @@ function extractAuthUser(rawUser: Record<string, unknown>): AuthUser | null {
     userId: String(rawUser.id || ""),
     email,
     displayName: String(appMeta.display_name || email || "Portal User"),
-    role
+    role,
+    driverName: appMeta.driver_name ? String(appMeta.driver_name) : null
   };
 }
 
@@ -88,6 +94,107 @@ function getJwtExpiryIso(token: string, expiresIn?: number): string {
   }
   const sec = Number(expiresIn || 3600);
   return new Date(Date.now() + sec * 1000).toISOString();
+}
+
+function toBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function fromBase64Url(str: string): string {
+  const norm = str.replace(/-/g, "+").replace(/_/g, "/");
+  return atob(norm);
+}
+
+function constantTimeEqual(a: string, b: string): boolean {
+  if (!a || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+async function getShareSigningSecret(env: WorkerEnv): Promise<CryptoKey> {
+  const raw = `${String(env.SUPABASE_SYNC_SECRET || env.PROXY_SECRET || "").trim()}|payslip-share-v2`;
+  return crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(raw),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+}
+
+export async function signPayslipShareToken(
+  payload: { weekKey: string; driverName: string; exp: number },
+  env: WorkerEnv
+): Promise<string> {
+  const jsonBytes = new TextEncoder().encode(JSON.stringify(payload));
+  const payloadB64 = toBase64Url(jsonBytes);
+  const key = await getShareSigningSecret(env);
+  const sigBuf = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payloadB64));
+  const sigB64 = toBase64Url(new Uint8Array(sigBuf));
+  return `${payloadB64}.${sigB64}`;
+}
+
+export async function verifyPayslipShareToken(
+  token: string,
+  env: WorkerEnv,
+  nowSec: number = Math.floor(Date.now() / 1000)
+): Promise<{ weekKey: string; driverName: string; exp: number } | null> {
+  const parts = String(token || "").trim().split(".");
+  if (parts.length !== 2) return null;
+  const [payloadB64, sigB64] = parts;
+  if (!payloadB64 || !sigB64) return null;
+
+  const key = await getShareSigningSecret(env);
+  const expectedBuf = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payloadB64));
+  const expectedSig = toBase64Url(new Uint8Array(expectedBuf));
+  if (!constantTimeEqual(sigB64, expectedSig)) return null;
+
+  try {
+    const parsed = JSON.parse(fromBase64Url(payloadB64)) as { weekKey?: string; driverName?: string; exp?: number };
+    if (!parsed.weekKey || !parsed.driverName || !parsed.exp) return null;
+    if (nowSec >= Number(parsed.exp)) return null;
+    return { weekKey: parsed.weekKey, driverName: parsed.driverName, exp: Number(parsed.exp) };
+  } catch {
+    return null;
+  }
+}
+
+async function callPortalSyncEdge(
+  fetchImpl: typeof fetch,
+  env: WorkerEnv,
+  bodyObj: Record<string, unknown>
+): Promise<{ ok: boolean; status: number; data?: Record<string, unknown>; error?: { code: string; message: string } }> {
+  const syncUrl = String(env.SUPABASE_SYNC_URL || "").trim();
+  const syncSecret = String(env.SUPABASE_SYNC_SECRET || "").trim();
+  if (!syncUrl || !syncSecret) {
+    return {
+      ok: false,
+      status: 500,
+      error: { code: "CONFIG_ERROR", message: "SUPABASE_SYNC_URL and SUPABASE_SYNC_SECRET are required." }
+    };
+  }
+
+  const res = await fetchImpl(syncUrl, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-sync-secret": syncSecret
+    },
+    body: JSON.stringify(bodyObj)
+  });
+  const json = (await res.json()) as {
+    ok?: boolean;
+    data?: Record<string, unknown>;
+    error?: { code: string; message: string };
+  };
+  return { ok: Boolean(res.ok && json.ok), status: res.status, data: json.data, error: json.error };
 }
 
 async function fetchSyncStatus(
@@ -114,18 +221,8 @@ async function appendAuditBestEffort(
   env: WorkerEnv,
   entry: { email: string; role: string; auditAction: string; status: string; meta: string }
 ): Promise<void> {
-  const syncUrl = String(env.SUPABASE_SYNC_URL || "").trim();
-  const syncSecret = String(env.SUPABASE_SYNC_SECRET || "").trim();
-  if (!syncUrl || !syncSecret) return;
   try {
-    await fetchImpl(syncUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-sync-secret": syncSecret
-      },
-      body: JSON.stringify({ action: "append_audit", ...entry })
-    });
+    await callPortalSyncEdge(fetchImpl, env, { action: "append_audit", ...entry });
   } catch {
     // Non-blocking audit failure
   }
@@ -186,28 +283,16 @@ async function triggerGasSync(
     return { ok: false, error: gasRes.error || { code: "SYNC_ERROR", message: "GAS failed to build sync bundle." } };
   }
 
-  const edgeRes = await fetchImpl(syncUrl, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-sync-secret": syncSecret
-    },
-    body: JSON.stringify(gasRes.data.ingestPayload)
-  });
-  const edgeJson = (await edgeRes.json()) as {
-    ok: boolean;
-    data?: Record<string, unknown>;
-    error?: { code: string; message: string };
-  };
-  if (!edgeRes.ok || !edgeJson.ok) {
-    return { ok: false, error: edgeJson.error || { code: "SYNC_ERROR", message: "Supabase ingest failed." } };
+  const edgeRes = await callPortalSyncEdge(fetchImpl, env, gasRes.data.ingestPayload);
+  if (!edgeRes.ok) {
+    return { ok: false, error: edgeRes.error || { code: "SYNC_ERROR", message: "Supabase ingest failed." } };
   }
 
   return {
     ok: true,
     data: {
       ...(gasRes.data.summary || {}),
-      ...(edgeJson.data || {})
+      ...(edgeRes.data || {})
     }
   };
 }
@@ -359,6 +444,36 @@ export async function handleSupabaseAction(
     );
   }
 
+  // Public signed share link viewer (HMAC-verified, single driver + single week only)
+  if (action === "getSharedPayslip") {
+    const shareToken = String(payload.token || "").trim();
+    const verified = await verifyPayslipShareToken(shareToken, env);
+    if (!verified) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "UNAUTHORIZED", message: "Payslip share link is invalid or expired." }),
+        corsHeaders
+      );
+    }
+    const edgeRes = await callPortalSyncEdge(fetchImpl, env, {
+      action: "get_driver_payslip",
+      weekKey: verified.weekKey,
+      driverName: verified.driverName
+    });
+    if (!edgeRes.ok || !edgeRes.data) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, edgeRes.error || { code: "NOT_FOUND", message: "Payslip not found." }),
+        corsHeaders
+      );
+    }
+    const view: SharedDriverPayslipView = {
+      ...(edgeRes.data as unknown as SharedDriverPayslipView),
+      expiresAt: new Date(verified.exp * 1000).toISOString()
+    };
+    return jsonReply(200, gatewayEnvelope(true, view, undefined), corsHeaders);
+  }
+
   if (action === "login") {
     const email = String(payload.email || "").trim().toLowerCase();
     const password = String(payload.password || "");
@@ -466,7 +581,6 @@ export async function handleSupabaseAction(
       );
     }
 
-    // Verify current password first
     const verifyRes = await fetchImpl(`${base}/auth/v1/token?grant_type=password`, {
       method: "POST",
       headers: supabaseHeaders(env),
@@ -493,7 +607,6 @@ export async function handleSupabaseAction(
       );
     }
 
-    // Issue fresh session token
     const reAuthRes = await fetchImpl(`${base}/auth/v1/token?grant_type=password`, {
       method: "POST",
       headers: supabaseHeaders(env),
@@ -527,6 +640,77 @@ export async function handleSupabaseAction(
     );
   }
 
+  // V1 Track 0: Team Access Management (Owner / Admin)
+  if (action === "listUsers") {
+    if (!["owner", "admin"].includes(user.role)) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "FORBIDDEN", message: "Only Owner/Admin can view portal users." }),
+        corsHeaders
+      );
+    }
+    const res = await callPortalSyncEdge(fetchImpl, env, { action: "list_users" });
+    if (!res.ok) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, res.error || { code: "QUERY_FAILED", message: "Failed to list portal users." }),
+        corsHeaders
+      );
+    }
+    const users = (res.data?.users || []) as PortalUserRecord[];
+    return jsonReply(200, gatewayEnvelope(true, { users }, undefined), corsHeaders);
+  }
+
+  if (action === "upsertPortalUser") {
+    if (!["owner", "admin"].includes(user.role)) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "FORBIDDEN", message: "Only Owner/Admin can manage portal users." }),
+        corsHeaders
+      );
+    }
+    const targetRole = String(payload.role || "ops").trim().toLowerCase() as PortalRole;
+    if (!ALLOWED_ROLES.has(targetRole)) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "BAD_REQUEST", message: "Invalid portal role." }),
+        corsHeaders
+      );
+    }
+    if (user.role === "admin" && (targetRole === "owner" || targetRole === "admin")) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "FORBIDDEN", message: "Only the Owner can provision Owner or Admin roles." }),
+        corsHeaders
+      );
+    }
+
+    const res = await callPortalSyncEdge(fetchImpl, env, {
+      action: "upsert_user",
+      email: payload.email,
+      displayName: payload.displayName,
+      role: targetRole,
+      driverName: payload.driverName || null,
+      password: payload.password || ""
+    });
+    if (!res.ok) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, res.error || { code: "UPSERT_FAILED", message: "Unable to save portal user." }),
+        corsHeaders
+      );
+    }
+    await appendAuditBestEffort(fetchImpl, env, {
+      email: user.email,
+      role: user.role,
+      auditAction: "upsertPortalUser",
+      status: "success",
+      meta: `${String(res.data?.mode || "saved")}: ${String(payload.email || "").toLowerCase()} (${targetRole})`
+    });
+    return jsonReply(200, gatewayEnvelope(true, res.data, undefined), corsHeaders);
+  }
+
+  // Sync / Index Rebuild
   if (action === "syncSupabase" || action === "refreshIndex") {
     if (action === "refreshIndex" && !["owner", "admin"].includes(user.role)) {
       return jsonReply(
@@ -562,6 +746,113 @@ export async function handleSupabaseAction(
     return jsonReply(200, gatewayEnvelope(true, gasSync.data, undefined, syncedAt), corsHeaders);
   }
 
+  // Pillar F: Scoped Read-Only Driver Portal (`/my-payslips`)
+  if (action === "myPayslips") {
+    if (!["driver", "owner", "admin", "ops"].includes(user.role)) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "FORBIDDEN", message: "Access denied." }),
+        corsHeaders
+      );
+    }
+    const targetDriver =
+      user.role === "driver"
+        ? String(user.driverName || "")
+        : String(payload.driverName || user.driverName || "");
+    if (!targetDriver) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "BAD_REQUEST", message: "Driver profile is missing a mapped driverName." }),
+        corsHeaders
+      );
+    }
+
+    const [slipsRes, syncedAt] = await Promise.all([
+      fetchImpl(
+        `${base}/rest/v1/portal_driver_payslips?driver_name=ilike.${encodeURIComponent(targetDriver)}&select=week_key,payload&order=pay_period_end.desc.nullslast`,
+        { method: "GET", headers: supabaseHeaders(env, bearerToken) }
+      ),
+      fetchSyncStatus(fetchImpl, env, bearerToken)
+    ]);
+    if (!slipsRes.ok) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "QUERY_FAILED", message: "Unable to load payslips." }),
+        corsHeaders
+      );
+    }
+    const rows = (await slipsRes.json()) as Array<{ week_key: string; payload: SharedDriverPayslipView }>;
+    const weeks: WeeklyPayrollMeta[] = rows.map((r) => r.payload.week);
+    const reqWeek = String(payload.weekKey || "").trim();
+    const chosen = reqWeek ? rows.find((r) => r.week_key === reqWeek) || rows[0] : rows[0];
+    return jsonReply(
+      200,
+      gatewayEnvelope(
+        true,
+        {
+          driverName: targetDriver,
+          weeks,
+          selectedPayslip: chosen ? chosen.payload : null
+        },
+        undefined,
+        syncedAt
+      ),
+      corsHeaders
+    );
+  }
+
+  // Drivers cannot access fleet-wide V1/V2 dashboards below this guard
+  if (user.role === "driver") {
+    return jsonReply(
+      200,
+      gatewayEnvelope(false, undefined, { code: "FORBIDDEN", message: "Driver accounts are scoped strictly to My Payslips." }),
+      corsHeaders
+    );
+  }
+
+  // Pillar F: Sign 7-day read-only Share Link
+  if (action === "createPayslipShareLink") {
+    if (!["owner", "admin", "ops"].includes(user.role)) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "FORBIDDEN", message: "You do not have permission to share payslips." }),
+        corsHeaders
+      );
+    }
+    const weekKey = String(payload.weekKey || "").trim();
+    const driverName = String(payload.driverName || "").trim();
+    const ttlDays = Math.min(30, Math.max(1, Number(payload.expiresInDays || 7)));
+    if (!weekKey || !driverName) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "BAD_REQUEST", message: "weekKey and driverName are required." }),
+        corsHeaders
+      );
+    }
+    const exp = Math.floor(Date.now() / 1000) + ttlDays * 86400;
+    const token = await signPayslipShareToken({ weekKey, driverName, exp }, env);
+    await appendAuditBestEffort(fetchImpl, env, {
+      email: user.email,
+      role: user.role,
+      auditAction: "createPayslipShareLink",
+      status: "success",
+      meta: `Shared ${weekKey}`
+    });
+    return jsonReply(
+      200,
+      gatewayEnvelope(
+        true,
+        {
+          token,
+          expiresAt: new Date(exp * 1000).toISOString(),
+          sharePath: `#/payslip-share?token=${encodeURIComponent(token)}`
+        },
+        undefined
+      ),
+      corsHeaders
+    );
+  }
+
   // Optional forceRefresh before data reads
   if (forceRefresh && ["owner", "admin", "ops"].includes(user.role)) {
     const gasSync = await triggerGasSync(fetchImpl, env, user, "syncSupabase", {});
@@ -574,6 +865,182 @@ export async function handleSupabaseAction(
     }
   }
 
+  // Pillar D: Dispatch Efficiency & 6-Month Rolling KPIs
+  if (action === "dispatchEfficiency") {
+    const [effRes, perfRes, syncedAt] = await Promise.all([
+      fetchImpl(
+        `${base}/rest/v1/portal_dispatch_efficiency?select=month_key,label,year,month,payload&order=year.desc,month.desc`,
+        { method: "GET", headers: supabaseHeaders(env, bearerToken) }
+      ),
+      fetchImpl(
+        `${base}/rest/v1/portal_snapshots?snapshot_key=eq.performance_kpis&select=payload&limit=1`,
+        { method: "GET", headers: supabaseHeaders(env, bearerToken) }
+      ),
+      fetchSyncStatus(fetchImpl, env, bearerToken)
+    ]);
+
+    if (!effRes.ok) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "QUERY_FAILED", message: "Unable to load dispatch efficiency data." }),
+        corsHeaders
+      );
+    }
+
+    const effRows = (await effRes.json()) as Array<{
+      month_key: string;
+      label: string;
+      year: number;
+      month: number;
+      payload: DispatchEfficiencyMonth;
+    }>;
+    const perfRows = perfRes.ok ? ((await perfRes.json()) as Array<{ payload: Record<string, unknown> }>) : [];
+    const reqMonthKey = String(payload.monthKey || "").trim();
+    const chosen = reqMonthKey ? effRows.find((r) => r.month_key === reqMonthKey) || effRows[0] : effRows[0];
+
+    return jsonReply(
+      200,
+      gatewayEnvelope(
+        true,
+        {
+          availableMonths: effRows.map((r) => ({ monthKey: r.month_key, label: r.label, year: r.year, month: r.month })),
+          selectedMonth: chosen ? chosen.payload : null,
+          performanceKpis: perfRows[0]?.payload || {
+            monthsAnalyzed: 0,
+            latestMomGrowthPct: null,
+            avgWeeklyGross: 0,
+            avgDailyGross: 0,
+            driverAvgHourlyGross: 0,
+            tripsPerDriverHour: 0,
+            series: []
+          }
+        },
+        undefined,
+        syncedAt
+      ),
+      corsHeaders
+    );
+  }
+
+  // Pillar E: Dispatcher Payroll & Live USD->EGP Exchange Rate + Dual-Write Commit
+  if (action === "dispatchPayroll") {
+    if (!["owner", "admin"].includes(user.role)) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "FORBIDDEN", message: "Dispatcher payroll is restricted to Owner/Admin." }),
+        corsHeaders
+      );
+    }
+    const [res, syncedAt] = await Promise.all([
+      fetchImpl(
+        `${base}/rest/v1/portal_dispatch_payrolls?select=payload,synced_at&order=modified_time.desc.nullslast`,
+        { method: "GET", headers: supabaseHeaders(env, bearerToken) }
+      ),
+      fetchSyncStatus(fetchImpl, env, bearerToken)
+    ]);
+    if (!res.ok) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "QUERY_FAILED", message: "Failed to load dispatcher payrolls." }),
+        corsHeaders
+      );
+    }
+    const rows = (await res.json()) as Array<{ payload: DispatchPayrollPeriod }>;
+    return jsonReply(
+      200,
+      gatewayEnvelope(true, { periods: rows.map((r) => r.payload) }, undefined, syncedAt),
+      corsHeaders
+    );
+  }
+
+  if (action === "exchangeRate") {
+    if (!["owner", "admin"].includes(user.role)) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "FORBIDDEN", message: "Access denied." }),
+        corsHeaders
+      );
+    }
+    try {
+      const fxRes = await fetchImpl("https://api.exchangerate-api.com/v4/latest/USD", { method: "GET" });
+      if (!fxRes.ok) throw new Error(`HTTP ${fxRes.status}`);
+      const fxJson = (await fxRes.json()) as { rates?: { EGP?: number } };
+      const rate = Number(fxJson?.rates?.EGP || 0);
+      if (!rate) throw new Error("Missing EGP rate");
+      return jsonReply(
+        200,
+        gatewayEnvelope(true, { rate: roundToTwo(rate), source: "exchangerate-api", fetchedAt: new Date().toISOString() }, undefined),
+        corsHeaders
+      );
+    } catch {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "FX_UNAVAILABLE", message: "Could not fetch live USD/EGP rate. Enter manually." }),
+        corsHeaders
+      );
+    }
+  }
+
+  if (action === "commitDispatchPayroll") {
+    if (!["owner", "admin"].includes(user.role)) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, { code: "FORBIDDEN", message: "Only Owner/Admin can commit dispatcher payroll." }),
+        corsHeaders
+      );
+    }
+    const gasUrl = String(env.GAS_EXEC_URL || "").trim();
+    const syncSecret = String(env.SUPABASE_SYNC_SECRET || "").trim();
+    const upstream = await fetchImpl(gasUrl, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        action: "commitDispatchPayroll",
+        payload,
+        proxySecret: String(env.PROXY_SECRET || "").trim(),
+        syncSecret,
+        trustedUser: user
+      }),
+      redirect: "follow"
+    });
+    const gasJson = (await upstream.json()) as {
+      ok: boolean;
+      data?: { period_key: string; label: string; modified_time?: string | null; payload: DispatchPayrollPeriod };
+      error?: { code: string; message: string };
+    };
+    if (!gasJson.ok || !gasJson.data?.payload) {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, gasJson.error || { code: "COMMIT_FAILED", message: "Failed to write payroll to sheet." }),
+        corsHeaders
+      );
+    }
+
+    // Immediate Dual-Write sync into Supabase Postgres
+    const edgeRes = await callPortalSyncEdge(fetchImpl, env, {
+      action: "ingest",
+      dispatchPayrolls: [gasJson.data]
+    });
+    await appendAuditBestEffort(fetchImpl, env, {
+      email: user.email,
+      role: user.role,
+      auditAction: "commitDispatchPayroll",
+      status: edgeRes.ok ? "success" : "error",
+      meta: `Dual-Write: ${gasJson.data.label}`
+    });
+
+    return jsonReply(
+      200,
+      gatewayEnvelope(
+        true,
+        { period: gasJson.data.payload, syncedAt: String(edgeRes.data?.syncedAt || new Date().toISOString()) },
+        undefined
+      ),
+      corsHeaders
+    );
+  }
+
+  // V1 Snapshot & Ledger Routes
   const snapshotActionKey: Record<string, { key: string; allowed: PortalRole[] }> = {
     overview: { key: "overview", allowed: ["owner", "admin", "ops", "dispatcher"] },
     dailyMonths: { key: "daily_months_meta", allowed: ["owner", "admin", "ops", "dispatcher"] },

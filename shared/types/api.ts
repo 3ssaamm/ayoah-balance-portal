@@ -1,4 +1,4 @@
-export type PortalRole = "owner" | "admin" | "ops" | "dispatcher";
+export type PortalRole = "owner" | "admin" | "ops" | "dispatcher" | "driver";
 
 export type EnvironmentMode = "production" | "sandbox" | "mock";
 
@@ -19,7 +19,16 @@ export type PortalAction =
   | "driverPayslip"
   | "ledgers"
   | "systemHealth"
-  | "refreshIndex";
+  | "refreshIndex"
+  | "listUsers"
+  | "upsertPortalUser"
+  | "dispatchEfficiency"
+  | "dispatchPayroll"
+  | "commitDispatchPayroll"
+  | "exchangeRate"
+  | "createPayslipShareLink"
+  | "getSharedPayslip"
+  | "myPayslips";
 
 export interface ApiError {
   code: string;
@@ -46,6 +55,7 @@ export interface AuthUser {
   email: string;
   displayName: string;
   role: PortalRole;
+  driverName?: string | null;
 }
 
 export interface LoginRequest {
@@ -376,4 +386,161 @@ export interface SystemHealthResponse {
     yearsCovered: number[];
   };
   recentAuditLog: AuditLogEntry[];
+}
+
+export interface PortalUserRecord {
+  userId: string;
+  email: string;
+  displayName: string;
+  role: PortalRole;
+  driverName?: string | null;
+  createdAt: string;
+  lastSignInAt: string | null;
+}
+
+export interface DispatchDriverEfficiencyRow {
+  driverName: string;
+  driverHours: number;
+  shareOfFleetPct: number;
+  allocatedDispatchHours: number;
+  completedTrips: number;
+  tripsPerDriverHour: number;
+  tripsPerDispatchHour: number;
+}
+
+export interface DispatchEfficiencyMonth {
+  monthKey: string;
+  label: string;
+  year: number;
+  month: number;
+  daysInMonth: number;
+  laborSource: "timesheet" | "calendar_fallback";
+  laborSourceLabel: string;
+  totalDriverHours: number;
+  standardDispatchHours: number;
+  overtimeHours: number;
+  totalDispatchHours: number;
+  fleetDispatchRatio: number;
+  supportMinsPerRoadHour: number;
+  driverLeverageRatio: number;
+  estConcurrentCars: number;
+  liveCarsPerDispatcher: number;
+  operatingWindowHours: number;
+  avgConcurrentDispatchers: number;
+  totalTrips: number;
+  drivers: DispatchDriverEfficiencyRow[];
+}
+
+export interface PerformanceKpiPoint {
+  monthKey: string;
+  label: string;
+  grossCredit: number;
+  momGrowthPct: number | null;
+  activeWeeks: number;
+  activeDays: number;
+  avgWeeklyGross: number;
+  avgDailyGross: number;
+  totalHours: number;
+  totalTrips: number;
+  driverAvgHourlyGross: number;
+  tripsPerDriverHour: number;
+}
+
+export interface DispatchEfficiencyResponse {
+  availableMonths: Array<{ monthKey: string; label: string; year: number; month: number }>;
+  selectedMonth: DispatchEfficiencyMonth | null;
+  performanceKpis: {
+    monthsAnalyzed: number;
+    latestMomGrowthPct: number | null;
+    avgWeeklyGross: number;
+    avgDailyGross: number;
+    driverAvgHourlyGross: number;
+    tripsPerDriverHour: number;
+    series: PerformanceKpiPoint[];
+  };
+  warnings?: string[];
+}
+
+export interface DispatchEmployeeRow {
+  name: string;
+  isDR: boolean;
+  totalWT: number;
+  displayWT: number;
+  totalOT: number;
+  rate: number;
+  baseComp: number;
+  bonus: number;
+  totalComp: number;
+  isLeader: boolean;
+  isExcludedFromBonus: boolean;
+}
+
+export interface DispatchPayrollPeriod {
+  periodKey: string;
+  label: string;
+  sheetName: string;
+  modifiedTime: string | null;
+  bonusUsdPool: number;
+  usdToEgpRate: number;
+  totalEgpPool: number;
+  employees: DispatchEmployeeRow[];
+  totals: {
+    totalWT: number;
+    totalOT: number;
+    baseComp: number;
+    bonus: number;
+    totalComp: number;
+  };
+  committedAt?: string | null;
+}
+
+export interface DispatchPayrollResponse {
+  periods: DispatchPayrollPeriod[];
+  warnings?: string[];
+}
+
+export interface CommitDispatchPayrollPayload {
+  sheetName: string;
+  bonusUsdPool: number;
+  usdToEgpRate: number;
+  leaders: string[];
+  excluded: string[];
+}
+
+export interface PayslipShareLinkResponse {
+  token: string;
+  expiresAt: string;
+  sharePath: string;
+}
+
+export interface SharedDriverPayslipView {
+  week: WeeklyPayrollMeta;
+  driverName: string;
+  activeRate: number;
+  isOverride: boolean;
+  promoPaymentsTaken: string;
+  dailyItems: PayslipDailyItem[];
+  deductions: PayslipDeductionItem[];
+  summary: {
+    trips: number;
+    grossFare: number;
+    tolls: number;
+    priceNoToll: number;
+    driverPay: number;
+    driverTotal: number;
+    cashCollected: number;
+    creditsDebits: number;
+    refundsAdditions: number;
+    advancesAmount: number;
+    advancesFee: number;
+    loanDeduction: number;
+    driverBalance: number;
+  };
+  expiresAt?: string;
+}
+
+export interface DriverMyPayslipsResponse {
+  driverName: string;
+  weeks: WeeklyPayrollMeta[];
+  selectedPayslip: SharedDriverPayslipView | null;
 }

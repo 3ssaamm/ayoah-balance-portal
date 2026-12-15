@@ -66,6 +66,7 @@ describe("ThemeContext & DataTable", () => {
 describe("App — Demo Login & Ops Role Navigation", () => {
   beforeEach(() => {
     sessionStorage.clear();
+    window.location.hash = "#/";
   });
 
   it("signs in via Live Demo button and hides System Health for ops role", async () => {
@@ -81,8 +82,52 @@ describe("App — Demo Login & Ops Role Navigation", () => {
       expect(screen.getByText(/Fleet Executive Overview/i)).toBeInTheDocument();
     });
 
-    // Ops should see Daily Balances, Weekly Payroll, Loans & Promos, but NOT System Health
+    // Ops should see Daily Balances, Weekly Payroll, Loans & Promos, Dispatch Efficiency, but NOT Dispatch Payroll or System Health
     expect(screen.getAllByText(/Weekly Payroll/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Dispatch Efficiency/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Dispatch Payroll/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/System Health/i)).not.toBeInTheDocument();
+  });
+
+  it("scopes driver logins strictly to My Weekly Payslips", async () => {
+    render(<App />);
+    fireEvent.change(screen.getByLabelText(/Work Email/i), { target: { value: "driver@ayoah-sandbox.local" } });
+    fireEvent.change(screen.getByLabelText(/Password/i), { target: { value: "pass123" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Sign In$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/My Weekly Payslips/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Fleet Overview/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Dispatch Payroll/i)).not.toBeInTheDocument();
+  });
+
+  it("updates Dispatch Efficiency Overtime Simulator and Dispatch Payroll EGP Bonus live", async () => {
+    render(<App />);
+    fireEvent.change(screen.getByLabelText(/Work Email/i), { target: { value: "owner@ayoah-sandbox.local" } });
+    fireEvent.change(screen.getByLabelText(/Password/i), { target: { value: "pass123" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Sign In$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Fleet Executive Overview/i)).toBeInTheDocument();
+    });
+
+    // Open Dispatch Efficiency & verify Overtime Simulator updates Total Dispatch Hours
+    fireEvent.click(screen.getAllByText(/Dispatch Efficiency/i)[0]);
+    await waitFor(() => {
+      expect(screen.getByText(/Interactive Overtime \/ Adjustment Simulator/i)).toBeInTheDocument();
+    });
+    const otInput = screen.getByLabelText(/OT Hours:/i);
+    fireEvent.change(otInput, { target: { value: "42" } });
+    expect(screen.getByText(/Reset to Sheet/i)).toBeInTheDocument();
+
+    // Open Dispatch Payroll & verify Bonus Pool USD -> EGP conversion
+    fireEvent.click(screen.getAllByText(/Dispatch Payroll/i)[0]);
+    await waitFor(() => {
+      expect(screen.getByText(/Dispatcher Payroll & EGP Bonus Calculator/i)).toBeInTheDocument();
+    });
+    const usdInput = screen.getByLabelText(/Bonus Pool \(USD\)/i);
+    fireEvent.change(usdInput, { target: { value: "400" } });
+    expect(screen.getAllByText(/E£20,000\.00/i).length).toBeGreaterThan(0);
   });
 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
+import { HashRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import type { PortalRole } from "@shared/types/api";
 import { callPortalApi, registerSyncedAtHandler } from "./api/client";
 import { AuthProvider, useAuth } from "./context/AuthContext";
@@ -11,15 +11,22 @@ import { DailyBalancesPage } from "./pages/DailyBalancesPage";
 import { PayrollPage } from "./pages/PayrollPage";
 import { LedgersPage } from "./pages/LedgersPage";
 import { SystemHealthPage } from "./pages/SystemHealthPage";
+import { DispatchEfficiencyPage } from "./pages/DispatchEfficiencyPage";
+import { DispatchPayrollPage } from "./pages/DispatchPayrollPage";
+import { MyPayslipsPage } from "./pages/MyPayslipsPage";
+import { SharedPayslipViewPage } from "./pages/SharedPayslipViewPage";
 
 function RoleGate({ allowed, children }: { allowed: PortalRole[]; children: JSX.Element }) {
-  const { hasRole } = useAuth();
-  if (!hasRole(allowed)) return <Navigate to="/" replace />;
+  const { hasRole, user } = useAuth();
+  if (!hasRole(allowed)) {
+    return <Navigate to={user?.role === "driver" ? "/my-payslips" : "/"} replace />;
+  }
   return children;
 }
 
 function AuthenticatedPortal() {
-  const { isAuthenticated, token } = useAuth();
+  const { isAuthenticated, token, user } = useAuth();
+  const location = useLocation();
   const [refreshKey, setRefreshKey] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
@@ -41,15 +48,32 @@ function AuthenticatedPortal() {
     }
   }, [isRefreshing, token]);
 
+  // Public signed share link bypasses login cleanly (single driver + single week only)
+  if (location.pathname.startsWith("/payslip-share")) {
+    return <SharedPayslipViewPage />;
+  }
+
   if (!isAuthenticated) {
     return <LoginPage />;
   }
 
+  const isDriver = user?.role === "driver";
+
   return (
     <AppShell onForceRefresh={handleForceRefresh} isRefreshing={isRefreshing} lastSyncedAt={lastSyncedAt}>
       <Routes>
-        <Route path="/" element={<OverviewPage refreshKey={refreshKey} />} />
-        <Route path="/daily-balances" element={<DailyBalancesPage refreshKey={refreshKey} />} />
+        <Route
+          path="/"
+          element={isDriver ? <Navigate to="/my-payslips" replace /> : <OverviewPage refreshKey={refreshKey} />}
+        />
+        <Route
+          path="/daily-balances"
+          element={
+            <RoleGate allowed={["owner", "admin", "ops", "dispatcher"]}>
+              <DailyBalancesPage refreshKey={refreshKey} />
+            </RoleGate>
+          }
+        />
         <Route
           path="/payroll"
           element={
@@ -67,6 +91,30 @@ function AuthenticatedPortal() {
           }
         />
         <Route
+          path="/dispatch-efficiency"
+          element={
+            <RoleGate allowed={["owner", "admin", "ops", "dispatcher"]}>
+              <DispatchEfficiencyPage refreshKey={refreshKey} />
+            </RoleGate>
+          }
+        />
+        <Route
+          path="/dispatch-payroll"
+          element={
+            <RoleGate allowed={["owner", "admin"]}>
+              <DispatchPayrollPage refreshKey={refreshKey} />
+            </RoleGate>
+          }
+        />
+        <Route
+          path="/my-payslips"
+          element={
+            <RoleGate allowed={["driver", "owner", "admin", "ops"]}>
+              <MyPayslipsPage refreshKey={refreshKey} />
+            </RoleGate>
+          }
+        />
+        <Route
           path="/system"
           element={
             <RoleGate allowed={["owner", "admin"]}>
@@ -74,7 +122,7 @@ function AuthenticatedPortal() {
             </RoleGate>
           }
         />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<Navigate to={isDriver ? "/my-payslips" : "/"} replace />} />
       </Routes>
     </AppShell>
   );

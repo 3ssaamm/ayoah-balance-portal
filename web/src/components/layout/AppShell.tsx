@@ -3,8 +3,11 @@ import { NavLink } from "react-router-dom";
 import {
   Activity,
   CalendarDays,
+  Coins,
   CreditCard,
   FileSpreadsheet,
+  FileText,
+  Gauge,
   KeyRound,
   LayoutDashboard,
   LogOut,
@@ -15,6 +18,7 @@ import {
   Sun,
   X
 } from "lucide-react";
+import type { PortalRole } from "@shared/types/api";
 import { PORTAL_ENV } from "../../config/env";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme, type ThemePreference } from "../../context/ThemeContext";
@@ -26,7 +30,7 @@ interface NavItem {
   label: string;
   shortLabel: string;
   icon: React.ReactNode;
-  roles: ("owner" | "admin" | "ops" | "dispatcher")[];
+  roles: PortalRole[];
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -34,6 +38,9 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/daily-balances", label: "Daily Balances", shortLabel: "Daily", icon: <CalendarDays className="h-4 w-4" />, roles: ["owner", "admin", "ops", "dispatcher"] },
   { to: "/payroll", label: "Weekly Payroll", shortLabel: "Payroll", icon: <FileSpreadsheet className="h-4 w-4" />, roles: ["owner", "admin", "ops"] },
   { to: "/ledgers", label: "Loans & Promos", shortLabel: "Ledgers", icon: <CreditCard className="h-4 w-4" />, roles: ["owner", "admin", "ops"] },
+  { to: "/dispatch-efficiency", label: "Dispatch Efficiency", shortLabel: "Efficiency", icon: <Gauge className="h-4 w-4" />, roles: ["owner", "admin", "ops", "dispatcher"] },
+  { to: "/dispatch-payroll", label: "Dispatch Payroll", shortLabel: "Disp Pay", icon: <Coins className="h-4 w-4" />, roles: ["owner", "admin"] },
+  { to: "/my-payslips", label: "My Payslips", shortLabel: "Payslips", icon: <FileText className="h-4 w-4" />, roles: ["driver"] },
   { to: "/system", label: "System Health", shortLabel: "System", icon: <Activity className="h-4 w-4" />, roles: ["owner", "admin"] }
 ];
 
@@ -254,7 +261,7 @@ export function AppShell({
         aria-label="Mobile Navigation"
         className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--surface-header)]/95 backdrop-blur-md px-1 py-1 flex items-center justify-around"
       >
-        {visibleNav.map((item) => (
+        {visibleNav.slice(0, 5).map((item) => (
           <NavLink
             key={item.to}
             to={item.to}

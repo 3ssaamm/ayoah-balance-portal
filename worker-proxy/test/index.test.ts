@@ -1,5 +1,10 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { handleWorkerRequest, resetRateLimiterForTest, type WorkerEnv } from "../src/index";
+import {
+  handleWorkerRequest,
+  resetRateLimiterForTest,
+  type WorkerEnv
+} from "../src/index";
+import { signPayslipShareToken, verifyPayslipShareToken } from "../src/supabaseGateway";
 
 const ENV: WorkerEnv = {
   GAS_EXEC_URL: "https://script.google.com/macros/s/FAKE_ID/exec",
@@ -233,5 +238,98 @@ describe("Cloudflare Worker Proxy", () => {
     expect(ovJson.ok).toBe(true);
     expect(ovJson.data.kpis.totalCredit).toBe(95000);
     expect(ovJson.meta.syncedAt).toBe("2026-12-14T23:00:00Z");
+  });
+
+  it("signs & verifies V2 payslip share links and enforces strict driver role isolation", async () => {
+    const sbEnv: WorkerEnv = {
+      ...ENV,
+      SUPABASE_URL: "https://proj.supabase.co",
+      SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test",
+      SUPABASE_SYNC_URL: "https://proj.supabase.co/functions/v1/portal-sync",
+      SUPABASE_SYNC_SECRET: "sync_secret_test_value_123"
+    };
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const validTok = await signPayslipShareToken({ weekKey: "2026-12-06_wk", driverName: "Marcus Vance", exp: nowSec + 3600 }, sbEnv);
+    const verified = await verifyPayslipShareToken(validTok, sbEnv, nowSec + 10);
+    expect(verified?.driverName).toBe("Marcus Vance");
+
+    // Tampered or expired tokens are rejected
+    expect(await verifyPayslipShareToken(validTok + "tamper", sbEnv, nowSec + 10)).toBeNull();
+    expect(await verifyPayslipShareToken(validTok, sbEnv, nowSec + 7200)).toBeNull();
+
+    const driverJwt = "header." + btoa(JSON.stringify({ exp: nowSec + 3600 })) + ".sig";
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes("/auth/v1/user")) {
+        return new Response(
+          JSON.stringify({
+            id: "u_drv",
+            email: "marcus@driver.local",
+            app_metadata: { role: "driver", display_name: "Marcus Vance", driver_name: "Marcus Vance" }
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/functions/v1/portal-sync")) {
+        const body = JSON.parse(String(init?.body || "{}"));
+        if (body.action === "get_driver_payslip") {
+          return new Response(
+            JSON.stringify({ ok: true, data: { driverName: "Marcus Vance", week: { weekKey: "2026-12-06_wk" }, summary: { driverBalance: 1200 } } }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify({ ok: true, data: {} }), { status: 200 });
+      }
+      if (url.includes("portal_driver_payslips")) {
+        return new Response(
+          JSON.stringify([{ week_key: "2026-12-06_wk", payload: { driverName: "Marcus Vance", week: { weekKey: "2026-12-06_wk" }, summary: { driverBalance: 1200 } } }]),
+          { status: 200 }
+        );
+      }
+      return new Response("[]", { status: 200 });
+    };
+
+    // Public share link works without Bearer token
+    const shareRes = await handleWorkerRequest(
+      new Request("https://proxy.example.com/", {
+        method: "POST",
+        headers: { Origin: "http://localhost:5173", "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "getSharedPayslip", payload: { token: validTok } })
+      }),
+      sbEnv,
+      { fetchFn: mockFetch }
+    );
+    const shareJson = (await shareRes.json()) as { ok: boolean; data: { driverName: string } };
+    expect(shareJson.ok).toBe(true);
+    expect(shareJson.data.driverName).toBe("Marcus Vance");
+
+    // Driver account blocked from overview and listUsers
+    const blockedOv = await handleWorkerRequest(
+      new Request("https://proxy.example.com/", {
+        method: "POST",
+        headers: { Origin: "http://localhost:5173", Authorization: `Bearer ${driverJwt}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "overview", payload: {} })
+      }),
+      sbEnv,
+      { fetchFn: mockFetch }
+    );
+    const blockedOvJson = (await blockedOv.json()) as { ok: boolean; error: { code: string } };
+    expect(blockedOvJson.ok).toBe(false);
+    expect(blockedOvJson.error.code).toBe("FORBIDDEN");
+
+    // Driver account allowed myPayslips
+    const myRes = await handleWorkerRequest(
+      new Request("https://proxy.example.com/", {
+        method: "POST",
+        headers: { Origin: "http://localhost:5173", Authorization: `Bearer ${driverJwt}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "myPayslips", payload: {} })
+      }),
+      sbEnv,
+      { fetchFn: mockFetch }
+    );
+    const myJson = (await myRes.json()) as { ok: boolean; data: { driverName: string } };
+    expect(myJson.ok).toBe(true);
+    expect(myJson.data.driverName).toBe("Marcus Vance");
   });
 });

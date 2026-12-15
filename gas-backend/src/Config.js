@@ -15,7 +15,8 @@ var PORTAL_CONFIG_KEYS = {
   ENVIRONMENT_MODE: "ENVIRONMENT_MODE",
   TIERED_DRIVERS: "TIERED_DRIVERS",
   SUPABASE_SYNC_URL: "SUPABASE_SYNC_URL",
-  SUPABASE_SYNC_SECRET: "SUPABASE_SYNC_SECRET"
+  SUPABASE_SYNC_SECRET: "SUPABASE_SYNC_SECRET",
+  WORKING_TIME_SPREADSHEET_ID: "WORKING_TIME_SPREADSHEET_ID"
 };
 
 var ADMIN_TABS = {
@@ -72,6 +73,7 @@ function getPortalConfig(overrideProps) {
     tieredDrivers: tieredDrivers,
     supabaseSyncUrl: String(raw.SUPABASE_SYNC_URL || "").trim(),
     supabaseSyncSecret: String(raw.SUPABASE_SYNC_SECRET || "").trim(),
+    workingTimeSpreadsheetId: String(raw.WORKING_TIME_SPREADSHEET_ID || "").trim(),
     timezone: PORTAL_TIMEZONE
   };
 }

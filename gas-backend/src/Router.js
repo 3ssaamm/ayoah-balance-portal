@@ -125,10 +125,11 @@ function dispatchPortalRequest(requestBody, deps) {
     }
 
     // All remaining endpoints require a valid signed session token
-    // (or double-secret verified Supabase gateway sync call for refreshIndex / syncSupabase)
+    // (or double-secret verified Supabase gateway call for sync / V2 Dual-Write actions)
     _rCfg().assertConfigKeys(cfg, ["hmacSecret"]);
     var trustedGatewaySync = false;
-    if (!body.token && (action === "syncSupabase" || action === "refreshIndex") && cfg.supabaseSyncSecret && body.syncSecret) {
+    var trustedGatewayActions = ["syncSupabase", "refreshIndex", "commitDispatchPayroll"];
+    if (!body.token && trustedGatewayActions.indexOf(action) !== -1 && cfg.supabaseSyncSecret && body.syncSecret) {
       if (_rAuth().constantTimeEqual(String(body.syncSecret || ""), cfg.supabaseSyncSecret) && body.trustedUser) {
         trustedGatewaySync = true;
       }
@@ -332,6 +333,42 @@ function dispatchPortalRequest(requestBody, deps) {
         SUPABASE_SYNC_SECRET: sbSecret
       });
       return _buildEnvelope(true, { configured: true }, null, { cached: false, env: envMode });
+    }
+
+    if (action === "configureWorkingTimeSheet") {
+      _rAuth().requireRole(session, ["owner"]);
+      var wtId = String(payload.workingTimeSpreadsheetId || "").trim();
+      if (!wtId) {
+        var wtErr = new Error("workingTimeSpreadsheetId is required.");
+        wtErr.code = "BAD_REQUEST";
+        throw wtErr;
+      }
+      PropertiesService.getScriptProperties().setProperty("WORKING_TIME_SPREADSHEET_ID", wtId);
+      var accessOk = false;
+      var sheetTitle = "";
+      try {
+        var ssWt = SpreadsheetApp.openById(wtId);
+        sheetTitle = ssWt.getName();
+        accessOk = true;
+      } catch (e) {
+        sheetTitle = e.message;
+      }
+      return _buildEnvelope(true, { configured: true, accessOk: accessOk, sheetTitle: sheetTitle }, null, { cached: false, env: envMode });
+    }
+
+    if (action === "commitDispatchPayroll") {
+      _rAuth().requireRole(session, ["owner", "admin"]);
+      var commitRes = services.commitDispatchPayroll
+        ? services.commitDispatchPayroll(cfg, payload)
+        : commitDispatchPayrollToSheet(cfg, payload);
+      _rLock().appendAuditLog(cfg, {
+        email: session.email,
+        role: session.role,
+        action: "commitDispatchPayroll",
+        status: "success",
+        meta: "Committed dispatch payroll: " + String(payload.sheetName || "")
+      });
+      return _buildEnvelope(true, commitRes, null, { cached: false, env: envMode });
     }
 
     var nfErr = new Error("Unsupported action: " + action);
