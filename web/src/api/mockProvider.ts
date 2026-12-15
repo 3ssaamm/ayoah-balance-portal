@@ -543,6 +543,8 @@ function buildSystemHealthResponse(): SystemHealthResponse {
   };
 }
 
+let lastMockSyncedAt = new Date().toISOString();
+
 const DEMO_USER: AuthUser = {
   userId: "sandbox_admin",
   email: "demo.ops@ayoah-sandbox.local",
@@ -557,7 +559,8 @@ export async function handleMockRequest<T>(
   const meta = {
     cached: action !== "refreshIndex" && action !== "systemHealth",
     generatedAt: new Date().toISOString(),
-    env: "mock" as const
+    env: "mock" as const,
+    syncedAt: lastMockSyncedAt
   };
 
   if (action === "login") {
@@ -605,7 +608,7 @@ export async function handleMockRequest<T>(
   if (action === "ledgers") return { ok: true, data: buildLedgersResponse() as unknown as T, meta };
   if (action === "systemHealth") return { ok: true, data: buildSystemHealthResponse() as unknown as T, meta };
   if (action === "refreshIndex" || action === "syncSupabase") {
-    const nowIso = new Date().toISOString();
+    lastMockSyncedAt = new Date().toISOString();
     return {
       ok: true,
       data: {
@@ -614,10 +617,10 @@ export async function handleMockRequest<T>(
         reParsedMonths: 1,
         cachedRollupDays: 68,
         cacheVersion: "v" + Date.now(),
-        syncedAt: nowIso,
-        refreshedAt: nowIso
+        syncedAt: lastMockSyncedAt,
+        refreshedAt: lastMockSyncedAt
       } as unknown as T,
-      meta: { ...meta, cached: false, syncedAt: nowIso }
+      meta: { ...meta, cached: false, syncedAt: lastMockSyncedAt }
     };
   }
 
