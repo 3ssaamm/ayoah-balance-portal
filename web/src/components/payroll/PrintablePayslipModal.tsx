@@ -77,8 +77,14 @@ export function PrintablePayslipModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 sm:p-6 overflow-y-auto">
-      <div className="portal-card w-full max-w-3xl max-h-[92vh] overflow-y-auto shadow-2xl">
+    <div
+      id="printable-payslip-modal-backdrop"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 sm:p-6 overflow-y-auto"
+    >
+      <div
+        id="printable-payslip-modal-card"
+        className="portal-card w-full max-w-3xl max-h-[92vh] overflow-y-auto shadow-2xl"
+      >
         <div className="no-print sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-card)] px-5 py-3.5">
           <div>
             <h3 className="text-base font-semibold text-[var(--ink-primary)]">Driver Payslip Preview</h3>
