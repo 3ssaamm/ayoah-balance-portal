@@ -6,6 +6,7 @@ import { callPortalApi } from "../../api/client";
 import { useAuth } from "../../context/AuthContext";
 import { useDriverDrawer } from "../../context/DriverDrawerContext";
 import { formatWeekDisplayLabel } from "../../utils/format";
+import { useBodyScrollLock } from "../../hooks/useBodyScrollLock";
 
 export function CommandPaletteModal({
   open,
@@ -20,6 +21,8 @@ export function CommandPaletteModal({
   const [query, setQuery] = useState("");
   const [indexData, setIndexData] = useState<SearchIndexResponse | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useBodyScrollLock(open);
 
   useEffect(() => {
     if (!open) {
@@ -82,7 +85,7 @@ export function CommandPaletteModal({
       role="dialog"
       aria-modal="true"
       aria-label="Quick Search"
-      className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4 bg-black/60 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4 bg-black/60 backdrop-blur-xs overflow-hidden"
       onClick={onClose}
     >
       <div

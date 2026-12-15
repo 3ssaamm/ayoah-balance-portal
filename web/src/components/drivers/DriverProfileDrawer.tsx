@@ -7,6 +7,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useDriverDrawer } from "../../context/DriverDrawerContext";
 import { useTheme } from "../../context/ThemeContext";
 import { formatCurrency, formatIsoShort, formatNumber, formatPercent, formatWeekDisplayLabel } from "../../utils/format";
+import { useBodyScrollLock } from "../../hooks/useBodyScrollLock";
 import { StatusBadge } from "../ui/StatusBadge";
 import { ErrorBanner } from "../ui/ErrorBanner";
 import { PrintablePayslipModal } from "../payroll/PrintablePayslipModal";
@@ -22,6 +23,9 @@ export function DriverProfileDrawer() {
   const [payslipLoading, setPayslipLoading] = useState(false);
 
   const canSeeFinance = hasRole(["owner", "admin", "ops"]);
+  const payslipModalOpen = Boolean(payslip || payslipLoading);
+
+  useBodyScrollLock(Boolean(activeDriverName));
 
   const load = useCallback(
     async (name: string) => {
@@ -51,11 +55,11 @@ export function DriverProfileDrawer() {
   useEffect(() => {
     if (!activeDriverName) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeDriverProfile();
+      if (e.key === "Escape" && !payslipModalOpen) closeDriverProfile();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [activeDriverName, closeDriverProfile]);
+  }, [activeDriverName, payslipModalOpen, closeDriverProfile]);
 
   const openSlip = async (weekKey: string) => {
     if (!activeDriverName) return;
@@ -87,11 +91,13 @@ export function DriverProfileDrawer() {
         role="dialog"
         aria-modal="true"
         aria-label={`Driver 360 Profile: ${activeDriverName}`}
-        className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs"
+        className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs overflow-hidden"
         onClick={closeDriverProfile}
       >
         <div
-          className="relative h-full w-full max-w-xl bg-[var(--surface-card)] border-l border-[var(--border-subtle)] shadow-2xl overflow-y-auto flex flex-col"
+          className={`relative h-full w-full max-w-xl bg-[var(--surface-card)] border-l border-[var(--border-subtle)] shadow-2xl overscroll-contain flex flex-col ${
+            payslipModalOpen ? "overflow-y-hidden" : "overflow-y-auto"
+          }`}
           onClick={(e) => e.stopPropagation()}
         >
           <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-card)]/95 backdrop-blur-md px-5 py-4">
