@@ -256,7 +256,7 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="flex-1 px-4 sm:px-6 py-5 sm:py-6 pb-24 lg:pb-8 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 px-4 sm:px-6 pt-5 sm:pt-6 pb-28 lg:pb-8 max-w-[1440px] w-full mx-auto">
           {syncError && (
             <div
               role="alert"
