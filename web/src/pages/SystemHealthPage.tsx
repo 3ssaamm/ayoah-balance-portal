@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { RefreshCw, ShieldCheck, UserPlus } from "lucide-react";
+import { History, RefreshCw, ShieldCheck, UserPlus } from "lucide-react";
 import type {
   AuditLogEntry,
   DriveIndexEntry,
@@ -21,6 +21,8 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
   const [users, setUsers] = useState<PortalUserRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [rebuilding, setRebuilding] = useState(false);
+  const [backfilling, setBackfilling] = useState(false);
+  const [backfillProgress, setBackfillProgress] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
 
@@ -72,6 +74,40 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
       setError(err instanceof Error ? err.message : "Failed to rebuild index.");
     } finally {
       setRebuilding(false);
+    }
+  };
+
+  const handleBackfillHistory = async () => {
+    setBackfilling(true);
+    setBackfillProgress("Starting...");
+    setBannerMsg(null);
+    setError(null);
+    try {
+      let offset = 0;
+      const limit = 6;
+      let totalSynced = 0;
+      let totalMonths = 0;
+      for (let iter = 0; iter < 10; iter++) {
+        const res = await callPortalApi<{ processed?: number; total?: number; hasMore?: boolean }>(
+          "syncSupabase",
+          { backfillKind: "daily", offset, limit },
+          { token }
+        );
+        const processed = Number(res.data?.processed || 0);
+        totalMonths = Number(res.data?.total || totalMonths);
+        totalSynced += processed;
+        setBackfillProgress(totalMonths > 0 ? `Backfilling ${Math.min(totalSynced, totalMonths)}/${totalMonths}...` : "Backfilling...");
+        if (!res.data?.hasMore || processed === 0) break;
+        offset += limit;
+      }
+      setBannerMsg(`Historical backfill complete: synced ${totalSynced} monthly Daily Balance & Dispatch Efficiency records to Supabase.`);
+      await load();
+      onGlobalRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to backfill historical months.");
+    } finally {
+      setBackfilling(false);
+      setBackfillProgress("");
     }
   };
 
@@ -146,15 +182,27 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleRebuild}
-          disabled={rebuilding}
-          className="inline-flex items-center justify-center gap-2 rounded-full bg-[#D4AF37] hover:bg-[#E5C558] text-[#2C333B] font-semibold text-xs px-4 py-2.5 disabled:opacity-60 min-h-[42px] transition-colors"
-        >
-          <RefreshCw className={`h-4 w-4 ${rebuilding ? "animate-spin" : ""}`} />
-          {rebuilding ? "Rebuilding Index..." : "Rebuild DriveIndex & Sync"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleBackfillHistory}
+            disabled={backfilling || rebuilding}
+            className="inline-flex items-center justify-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] hover:border-[#D4AF37]/60 text-[var(--ink-primary)] font-semibold text-xs px-4 py-2.5 disabled:opacity-60 min-h-[42px] transition-colors"
+          >
+            <History className={`h-4 w-4 text-[#9A7B1C] dark:text-[#D4AF37] ${backfilling ? "animate-spin" : ""}`} />
+            {backfilling ? backfillProgress || "Backfilling..." : "Backfill All Months"}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleRebuild}
+            disabled={rebuilding || backfilling}
+            className="inline-flex items-center justify-center gap-2 rounded-full bg-[#D4AF37] hover:bg-[#E5C558] text-[#2C333B] font-semibold text-xs px-4 py-2.5 disabled:opacity-60 min-h-[42px] transition-colors"
+          >
+            <RefreshCw className={`h-4 w-4 ${rebuilding ? "animate-spin" : ""}`} />
+            {rebuilding ? "Rebuilding Index..." : "Rebuild DriveIndex & Sync"}
+          </button>
+        </div>
       </div>
 
       {bannerMsg && (

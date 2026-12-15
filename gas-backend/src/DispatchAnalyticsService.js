@@ -470,7 +470,7 @@ function buildDispatchEfficiencyRecords(config, monthKeys, cachedMonthPayloads, 
     var mk = monthKeys[i];
     var mRes = (cachedMonthPayloads && cachedMonthPayloads[mk])
       ? cachedMonthPayloads[mk]
-      : getDailyBalanceMonthData(config, mk, { forceRefresh: true, skipIndexSync: true }).data;
+      : getDailyBalanceMonthData(config, mk, { forceRefresh: false, skipIndexSync: true }).data;
 
     var labor = null;
     if (tabsByMonth[mk]) {

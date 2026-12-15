@@ -317,7 +317,7 @@ export async function runScheduledSupabaseSync(env: WorkerEnv, fetchImpl: typeof
     env,
     { userId: "cron", email: "cron@ayoahgo.com", displayName: "Scheduled Sync", role: "owner" },
     "syncSupabase",
-    {}
+    { fullDriveScan: true }
   );
 }
 

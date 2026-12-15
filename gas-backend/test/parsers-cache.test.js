@@ -167,6 +167,17 @@ describe("Cache.js — Chunked CacheService & Incremental Rollup Planner", () =>
     expect(plan.monthsToParse.map(m => m.key)).toEqual(["2026-12"]);
     expect(plan.unchangedRows).toHaveLength(1);
     expect(plan.unchangedRows[0].monthKey).toBe("2026-11");
+
+    // Empty month (0 rollup rows) matching DriveIndex fileId & modifiedTime is skipped cleanly
+    const withEmpty = [
+      ...discovered,
+      { key: "2025-08", fileId: "f_aug", modifiedTime: "2025-09-20T14:49:23Z" }
+    ];
+    const indexByKey = {
+      "2025-08": { key: "2025-08", fileId: "f_aug", modifiedTime: "2025-09-20T14:49:23Z" }
+    };
+    const planWithEmpty = cacheMod.planIncrementalRollupSync(withEmpty, existing, false, indexByKey);
+    expect(planWithEmpty.monthsToParse.map(m => m.key)).toEqual(["2026-12"]);
   });
 
   it("normalizes Google Sheets auto-parsed Date objects in DriveIndex & FleetRollupCache", () => {

@@ -202,9 +202,10 @@ function _buildDriverPayslipsInMemory_(weekData, monthPayloadMap, config) {
 function syncPortalToSupabase(config, options) {
   var opts = options || {};
   var warnings = [];
+  var useFastMode = !opts.forceFullRebuild && !opts.fullDriveScan && !opts.backfillKind;
   var syncRes = opts.syncResult;
   if (!syncRes && !opts.skipIndexRefresh && !opts.backfillKind) {
-    syncRes = refreshPortalIndexAndCache(config, Boolean(opts.forceFullRebuild));
+    syncRes = refreshPortalIndexAndCache(config, Boolean(opts.forceFullRebuild), { fastMode: useFastMode });
   }
 
   var ssAdmin = (syncRes && syncRes.indexEntries && syncRes.allRollupRows) ? null : getAdminSpreadsheet(config);
@@ -338,8 +339,28 @@ function syncPortalToSupabase(config, options) {
     driverPayslips = driverPayslips.concat(_buildDriverPayslipsInMemory_(wRec.payload, monthPayloadMap, config));
   }
 
-  // Reuse cached/single-open data for snapshots
-  var ledgersRes = getLedgersData(config, { forceRefresh: true }).data;
+  // Reuse cached/single-open data for snapshots (use Drive modifiedTime gate on Master DB during fast Refresh)
+  var forceMasterRead = true;
+  var masterModIso = "";
+  if (useFastMode && config.masterDbId && typeof DriveApp !== "undefined" && typeof PropertiesService !== "undefined") {
+    try {
+      masterModIso = DriveApp.getFileById(config.masterDbId).getLastUpdated().toISOString();
+      var prevMasterMod = PropertiesService.getScriptProperties().getProperty("LAST_MASTER_DB_MOD_ISO") || "";
+      if (prevMasterMod && prevMasterMod === masterModIso) {
+        forceMasterRead = false;
+      }
+    } catch (e) {
+      forceMasterRead = true;
+    }
+  }
+  var ledgersRes = getLedgersData(config, { forceRefresh: forceMasterRead }).data;
+  if (masterModIso && typeof PropertiesService !== "undefined") {
+    try {
+      PropertiesService.getScriptProperties().setProperty("LAST_MASTER_DB_MOD_ISO", masterModIso);
+    } catch (e) {
+      // Optional property update
+    }
+  }
   var latestWeekKey = allWeekKeys.length > 0 ? allWeekKeys[0] : null;
   var latestWeekData = latestWeekKey
     ? (weekDataMap[latestWeekKey] || getWeeklyPayrollData(config, latestWeekKey, { forceRefresh: false, skipIndexSync: true }).data)
