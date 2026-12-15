@@ -274,11 +274,22 @@ async function triggerGasSync(
     redirect: "follow"
   });
   const text = await upstream.text();
-  const gasRes = JSON.parse(text) as {
+  let gasRes: {
     ok: boolean;
     data?: { ingestPayload?: Record<string, unknown>; summary?: Record<string, unknown> };
     error?: { code: string; message: string };
   };
+  try {
+    gasRes = JSON.parse(text);
+  } catch {
+    return {
+      ok: false,
+      error: {
+        code: "UPSTREAM_INVALID",
+        message: "Upstream Apps Script returned a non-JSON response (verify Drive sheet sharing)."
+      }
+    };
+  }
   if (!gasRes.ok || !gasRes.data?.ingestPayload) {
     return { ok: false, error: gasRes.error || { code: "SYNC_ERROR", message: "GAS failed to build sync bundle." } };
   }
@@ -1003,11 +1014,24 @@ export async function handleSupabaseAction(
       }),
       redirect: "follow"
     });
-    const gasJson = (await upstream.json()) as {
+    const rawCommit = await upstream.text();
+    let gasJson: {
       ok: boolean;
       data?: { period_key: string; label: string; modified_time?: string | null; payload: DispatchPayrollPeriod };
       error?: { code: string; message: string };
     };
+    try {
+      gasJson = JSON.parse(rawCommit);
+    } catch {
+      return jsonReply(
+        200,
+        gatewayEnvelope(false, undefined, {
+          code: "UPSTREAM_INVALID",
+          message: "Upstream Apps Script returned a non-JSON response (verify Working Time sheet sharing)."
+        }),
+        corsHeaders
+      );
+    }
     if (!gasJson.ok || !gasJson.data?.payload) {
       return jsonReply(
         200,

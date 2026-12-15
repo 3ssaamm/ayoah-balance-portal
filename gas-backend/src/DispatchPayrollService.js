@@ -122,6 +122,10 @@ function buildDispatchPayrollRecords(config, warnings) {
   if (!config.workingTimeSpreadsheetId) {
     return [];
   }
+  if (!_canAccessSpreadsheetId_(config.workingTimeSpreadsheetId)) {
+    if (warnings) warnings.push("Working Time spreadsheet is not shared with info@ayoahgo.com yet.");
+    return [];
+  }
   var records = [];
   try {
     var ssWt = SpreadsheetApp.openById(config.workingTimeSpreadsheetId);
@@ -154,6 +158,11 @@ function buildDispatchPayrollRecords(config, warnings) {
  */
 function commitDispatchPayrollToSheet(config, payload) {
   assertConfigKeys(config, ["workingTimeSpreadsheetId"]);
+  if (!_canAccessSpreadsheetId_(config.workingTimeSpreadsheetId)) {
+    var permErr = new Error("Working Time spreadsheet is not shared with info@ayoahgo.com (Editor permission required).");
+    permErr.code = "FORBIDDEN";
+    throw permErr;
+  }
   var sheetName = String((payload && payload.sheetName) || "").trim();
   if (!sheetName) {
     var bErr = new Error("sheetName is required.");

@@ -331,10 +331,24 @@ function computeRollingPerformanceKpis(rollupRows, maxMonths) {
   };
 }
 
+function _canAccessSpreadsheetId_(fileId) {
+  if (!fileId) return false;
+  try {
+    DriveApp.getFileById(fileId).getName();
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 function buildWorkingTimeTabsByMonthKey_(config, warnings) {
   var byMonthKey = {};
   if (!config.workingTimeSpreadsheetId) {
     if (warnings) warnings.push("WORKING_TIME_SPREADSHEET_ID not configured; using calendar dispatch schedule.");
+    return byMonthKey;
+  }
+  if (!_canAccessSpreadsheetId_(config.workingTimeSpreadsheetId)) {
+    if (warnings) warnings.push("Working Time spreadsheet is not shared with info@ayoahgo.com yet — using calendar schedule fallback.");
     return byMonthKey;
   }
   try {

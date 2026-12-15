@@ -347,8 +347,7 @@ function dispatchPortalRequest(requestBody, deps) {
       var accessOk = false;
       var sheetTitle = "";
       try {
-        var ssWt = SpreadsheetApp.openById(wtId);
-        sheetTitle = ssWt.getName();
+        sheetTitle = DriveApp.getFileById(wtId).getName();
         accessOk = true;
       } catch (e) {
         sheetTitle = e.message;
