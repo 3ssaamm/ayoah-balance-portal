@@ -504,7 +504,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
               footerRow={
                 showAllColumns ? (
                   <Table.Tr className="num text-xs">
-                    <Table.Td className="font-semibold sticky left-0 z-10 bg-[var(--surface-card)] border-r border-[var(--border-subtle)]">Total</Table.Td>
+                    <Table.Td className="font-semibold sticky left-0 z-10 bg-[var(--surface-table-head)] border-r border-[var(--border-subtle)] pl-4 sm:pl-5">Total</Table.Td>
                     <Table.Td ta="right">{formatCurrency(t.grossFare)}</Table.Td>
                     <Table.Td ta="right">{formatCurrency(t.tolls)}</Table.Td>
                     <Table.Td ta="right">{formatCurrency(t.priceNoToll)}</Table.Td>
@@ -516,14 +516,14 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
                     <Table.Td ta="right">{formatCurrency(t.loanDeduction)}</Table.Td>
                     <Table.Td ta="right">{formatCurrency(t.companyFee)}</Table.Td>
                     <Table.Td />
-                    <Table.Td ta="right" className="text-emerald-600 dark:text-emerald-400 font-semibold sticky right-[86px] z-10 bg-[var(--surface-card)] border-l border-[var(--border-subtle)]">
+                    <Table.Td ta="right" className="text-emerald-600 dark:text-emerald-400 font-semibold sticky right-[86px] z-10 bg-[var(--surface-table-head)] border-l border-[var(--border-subtle)]">
                       {formatCurrency(t.driverBalance)}
                     </Table.Td>
-                    <Table.Td className="sticky right-0 z-10 bg-[var(--surface-card)] border-l border-[var(--border-subtle)]" />
+                    <Table.Td className="sticky right-0 z-10 bg-[var(--surface-table-head)] border-l border-[var(--border-subtle)] pr-4 sm:pr-5" />
                   </Table.Tr>
                 ) : (
                   <Table.Tr className="num text-xs">
-                    <Table.Td className="font-semibold pl-5 sm:pl-6">Total</Table.Td>
+                    <Table.Td className="font-semibold pl-4 sm:pl-5">Total</Table.Td>
                     <Table.Td ta="right">{formatCurrency(t.grossFare)}</Table.Td>
                     <Table.Td ta="center">{formatPercent(t.weightedRate, 2)}</Table.Td>
                     <Table.Td ta="right">{formatCurrency(t.cashCollected)}</Table.Td>
@@ -532,7 +532,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
                     <Table.Td ta="right" className="text-emerald-600 dark:text-emerald-400 font-semibold">
                       {formatCurrency(t.driverBalance)}
                     </Table.Td>
-                    <Table.Td className="pr-5 sm:pr-6" />
+                    <Table.Td className="pr-4 sm:pr-5" />
                   </Table.Tr>
                 )
               }

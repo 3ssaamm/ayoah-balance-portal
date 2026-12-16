@@ -17,7 +17,7 @@ export interface DataTableColumn<T> {
 
 function stickyClasses(col: DataTableColumn<never>, isHeader = false): string {
   if (!col.sticky) return "";
-  const bg = isHeader ? "bg-[var(--surface-card)]" : "bg-[var(--bg-canvas)]";
+  const bg = isHeader ? "bg-[var(--surface-table-head)]" : "bg-[var(--surface-card)]";
   if (col.sticky === "left") {
     return `sticky left-0 z-10 ${bg} border-r border-[var(--border-subtle)]`;
   }
@@ -37,7 +37,6 @@ interface DataTableProps<T> {
   onRowClick?: (row: T) => void;
   footerRow?: React.ReactNode;
   headerActions?: React.ReactNode;
-  flush?: boolean;
 }
 
 export function DataTable<T>({
@@ -51,8 +50,7 @@ export function DataTable<T>({
   csvFilename,
   onRowClick,
   footerRow,
-  headerActions,
-  flush = true
+  headerActions
 }: DataTableProps<T>) {
   const [query, setQuery] = useState("");
   const [sortCol, setSortCol] = useState<string | null>(null);
@@ -101,15 +99,12 @@ export function DataTable<T>({
   };
 
   return (
-    <div
-      className={
-        flush
-          ? "border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
-          : "rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] overflow-hidden"
-      }
-    >
+    <div className="mx-4 sm:mx-6 my-4 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-card)] overflow-hidden">
       {(title || searchFilter || csvFilename || headerActions) && (
-        <div className="px-5 sm:px-6 py-2.5 border-b border-[var(--border-subtle)] flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+        <div
+          className="px-4 sm:px-5 py-3 border-b border-[var(--border-subtle)] flex flex-col md:flex-row md:items-center justify-between gap-2.5"
+          style={{ backgroundColor: "var(--surface-card)" }}
+        >
           <Stack gap={1}>
             {title && (
               <Text size="13px" fw={600} c="var(--ink-primary)">
@@ -135,7 +130,7 @@ export function DataTable<T>({
                     width: 170,
                     height: 28,
                     minHeight: 28,
-                    backgroundColor: "var(--surface-card)",
+                    backgroundColor: "var(--bg-canvas)",
                     borderColor: "var(--border-subtle)"
                   }
                 }}
@@ -146,8 +141,7 @@ export function DataTable<T>({
               <Button
                 type="button"
                 size="xs"
-                variant="subtle"
-                color="gray"
+                variant="default"
                 onClick={handleExportCsv}
                 leftSection={<Download className="h-3.5 w-3.5" />}
               >
@@ -162,18 +156,18 @@ export function DataTable<T>({
         <Table
           highlightOnHover
           horizontalSpacing="sm"
-          verticalSpacing={7}
+          verticalSpacing={8}
           styles={{
             table: { fontSize: "0.8125rem" },
             th: {
-              fontSize: "0.6875rem",
-              fontWeight: 500,
-              color: "var(--ink-muted)",
-              backgroundColor: "var(--surface-card)",
-              borderBottom: "1px solid var(--border-subtle)",
+              fontSize: "0.7rem",
+              fontWeight: 600,
+              color: "var(--ink-secondary)",
+              backgroundColor: "var(--surface-table-head)",
+              borderBottom: "1px solid var(--border-strong)",
               whiteSpace: "nowrap",
-              paddingTop: 7,
-              paddingBottom: 7
+              paddingTop: 9,
+              paddingBottom: 9
             },
             td: {
               borderColor: "var(--border-subtle)",
@@ -187,7 +181,7 @@ export function DataTable<T>({
               {columns.map((col, colIdx) => {
                 const alignCls =
                   col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left";
-                const edgePad = colIdx === 0 ? "pl-5 sm:pl-6" : colIdx === columns.length - 1 ? "pr-5 sm:pr-6" : "";
+                const edgePad = colIdx === 0 ? "pl-4 sm:pl-5" : colIdx === columns.length - 1 ? "pr-4 sm:pr-5" : "";
                 const sortable = Boolean(col.sortValue);
                 const stickyCls = stickyClasses(col as DataTableColumn<never>, true);
                 return (
@@ -196,7 +190,7 @@ export function DataTable<T>({
                       <button
                         type="button"
                         onClick={() => toggleSort(col)}
-                        className="inline-flex items-center gap-1 hover:text-[var(--ink-primary)] transition-colors font-medium"
+                        className="inline-flex items-center gap-1 hover:text-[var(--ink-primary)] transition-colors font-semibold"
                       >
                         <span>{col.header}</span>
                         {sortCol === col.key ? (
@@ -206,7 +200,7 @@ export function DataTable<T>({
                             <ArrowDown className="h-3 w-3 text-[#D4AF37]" />
                           )
                         ) : (
-                          <ArrowUpDown className="h-3 w-3 opacity-35" />
+                          <ArrowUpDown className="h-3 w-3 opacity-45" />
                         )}
                       </button>
                     ) : (
@@ -229,12 +223,14 @@ export function DataTable<T>({
                 <Table.Tr
                   key={rowKey(row, idx)}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  className={onRowClick ? "cursor-pointer" : undefined}
+                  className={`${idx % 2 === 1 ? "bg-[var(--surface-stripe)]" : ""} ${
+                    onRowClick ? "cursor-pointer" : ""
+                  }`}
                 >
                   {columns.map((col, colIdx) => {
                     const alignCls =
                       col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left";
-                    const edgePad = colIdx === 0 ? "pl-5 sm:pl-6" : colIdx === columns.length - 1 ? "pr-5 sm:pr-6" : "";
+                    const edgePad = colIdx === 0 ? "pl-4 sm:pl-5" : colIdx === columns.length - 1 ? "pr-4 sm:pr-5" : "";
                     const stickyCls = stickyClasses(col as DataTableColumn<never>, false);
                     return (
                       <Table.Td key={col.key} className={`${alignCls} ${edgePad} ${stickyCls} ${col.className || ""}`}>
@@ -247,7 +243,7 @@ export function DataTable<T>({
             )}
           </Table.Tbody>
           {footerRow && (
-            <Table.Tfoot className="border-t border-[var(--border-subtle)] bg-[var(--surface-card)] font-semibold">
+            <Table.Tfoot className="border-t border-[var(--border-strong)] bg-[var(--surface-table-head)] font-semibold">
               {footerRow}
             </Table.Tfoot>
           )}

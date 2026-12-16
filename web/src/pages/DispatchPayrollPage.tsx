@@ -326,8 +326,8 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
             </SimpleGrid>
           </div>
 
-          <div className="border-b border-[var(--border-subtle)]">
-            <div className="px-5 sm:px-6 py-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between">
+          <div className="mx-4 sm:mx-6 my-4 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-card)] overflow-hidden">
+            <div className="px-4 sm:px-5 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between">
               <Text size="13px" fw={600} c="var(--ink-primary)">
                 Management Summary — {activePeriod.label}
               </Text>
@@ -336,23 +336,25 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
             <div className="overflow-x-auto">
               <Table
                 highlightOnHover
-                horizontalSpacing="md"
-                verticalSpacing={7}
+                horizontalSpacing="sm"
+                verticalSpacing={8}
                 styles={{
                   table: { fontSize: "0.8125rem" },
                   th: {
-                    fontSize: "0.6875rem",
-                    fontWeight: 500,
-                    color: "var(--ink-muted)",
-                    backgroundColor: "var(--surface-card)",
-                    borderBottom: "1px solid var(--border-subtle)"
+                    fontSize: "0.7rem",
+                    fontWeight: 600,
+                    color: "var(--ink-secondary)",
+                    backgroundColor: "var(--surface-table-head)",
+                    borderBottom: "1px solid var(--border-strong)",
+                    paddingTop: 9,
+                    paddingBottom: 9
                   },
                   td: { borderColor: "var(--border-subtle)", fontVariantNumeric: "tabular-nums" }
                 }}
               >
                 <Table.Thead>
                   <Table.Tr>
-                    <Table.Th>Employee</Table.Th>
+                    <Table.Th className="pl-4 sm:pl-5">Employee</Table.Th>
                     <Table.Th ta="center">Leader (2×)</Table.Th>
                     <Table.Th ta="center">Exclude</Table.Th>
                     <Table.Th ta="right">WT</Table.Th>
@@ -360,13 +362,13 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
                     <Table.Th ta="right">Rate (E£)</Table.Th>
                     <Table.Th ta="right">Base Comp</Table.Th>
                     <Table.Th ta="right">Bonus</Table.Th>
-                    <Table.Th ta="right">Total Comp</Table.Th>
+                    <Table.Th ta="right" className="pr-4 sm:pr-5">Total Comp</Table.Th>
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody className="num">
-                  {preview.rows.map((emp) => (
-                    <Table.Tr key={emp.name}>
-                      <Table.Td className="font-medium text-[var(--ink-primary)]">
+                  {preview.rows.map((emp, idx) => (
+                    <Table.Tr key={emp.name} className={idx % 2 === 1 ? "bg-[var(--surface-stripe)]" : ""}>
+                      <Table.Td className="font-medium text-[var(--ink-primary)] pl-4 sm:pl-5">
                         <div className="inline-flex flex-wrap items-center gap-1.5">
                           <span>{emp.name}</span>
                           {emp.isDR && <StatusBadge tone="blue">DR</StatusBadge>}
@@ -416,15 +418,15 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
                       <Table.Td ta="right" className="text-emerald-600 dark:text-emerald-400">
                         {formatEgp(emp.bonus)}
                       </Table.Td>
-                      <Table.Td ta="right" className="font-semibold text-[#856814] dark:text-[#E5C558]">
+                      <Table.Td ta="right" className="font-semibold text-[#856814] dark:text-[#E5C558] pr-4 sm:pr-5">
                         {formatEgp(emp.totalComp)}
                       </Table.Td>
                     </Table.Tr>
                   ))}
                 </Table.Tbody>
                 <Table.Tfoot>
-                  <Table.Tr className="border-t border-[var(--border-subtle)] bg-[var(--surface-card)] num text-xs font-semibold">
-                    <Table.Td className="text-[var(--ink-primary)]" colSpan={3}>
+                  <Table.Tr className="border-t border-[var(--border-strong)] bg-[var(--surface-table-head)] num text-xs font-semibold">
+                    <Table.Td className="text-[var(--ink-primary)] pl-4 sm:pl-5" colSpan={3}>
                       Grand Total
                     </Table.Td>
                     <Table.Td ta="right">{preview.totals.totalWT.toFixed(1)}</Table.Td>
@@ -434,7 +436,7 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
                     <Table.Td ta="right" className="text-emerald-600 dark:text-emerald-400">
                       {formatEgp(preview.totals.bonus)}
                     </Table.Td>
-                    <Table.Td ta="right" className="text-[#856814] dark:text-[#E5C558]">
+                    <Table.Td ta="right" className="text-[#856814] dark:text-[#E5C558] pr-4 sm:pr-5">
                       {formatEgp(preview.totals.totalComp)}
                     </Table.Td>
                   </Table.Tr>

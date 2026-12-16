@@ -333,10 +333,10 @@ export function OverviewPage({ refreshKey }: { refreshKey: number }) {
         )}
       </div>
 
-      {/* Top Drivers Linear Table */}
+      {/* Top Drivers Framed Table */}
       {topDrivers && topDrivers.length > 0 && (
-        <div className="border-b border-[var(--border-subtle)]">
-          <div className="px-5 sm:px-6 py-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+        <div className="mx-4 sm:mx-6 my-4 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-card)] overflow-hidden">
+          <div className="px-4 sm:px-5 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
             <div>
               <div className="text-[13px] font-semibold text-[var(--ink-primary)]">
                 Top Drivers — {data.periodLabel || "Selected Period"}
@@ -351,37 +351,37 @@ export function OverviewPage({ refreshKey }: { refreshKey: number }) {
           <div className="overflow-x-auto">
             <Table
               highlightOnHover
-              horizontalSpacing="md"
-              verticalSpacing={7}
+              horizontalSpacing="sm"
+              verticalSpacing={8}
               styles={{
                 table: { fontSize: "0.8125rem" },
                 th: {
-                  fontSize: "0.6875rem",
-                  fontWeight: 500,
-                  color: "var(--ink-muted)",
-                  backgroundColor: "var(--surface-card)",
-                  borderBottom: "1px solid var(--border-subtle)",
-                  paddingTop: 7,
-                  paddingBottom: 7
+                  fontSize: "0.7rem",
+                  fontWeight: 600,
+                  color: "var(--ink-secondary)",
+                  backgroundColor: "var(--surface-table-head)",
+                  borderBottom: "1px solid var(--border-strong)",
+                  paddingTop: 9,
+                  paddingBottom: 9
                 },
                 td: { borderColor: "var(--border-subtle)", fontVariantNumeric: "tabular-nums" }
               }}
             >
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th w={40} className="pl-5 sm:pl-6">#</Table.Th>
+                  <Table.Th w={40} className="pl-4 sm:pl-5">#</Table.Th>
                   <Table.Th>Driver</Table.Th>
                   <Table.Th ta="right">Gross Fare</Table.Th>
                   <Table.Th ta="right">Trips</Table.Th>
                   <Table.Th ta="right">Hours</Table.Th>
                   <Table.Th ta="right">Avg $/Hr</Table.Th>
-                  <Table.Th ta="right" className="pr-5 sm:pr-6">Driver Balance</Table.Th>
+                  <Table.Th ta="right" className="pr-4 sm:pr-5">Driver Balance</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
                 {topDrivers.map((d, idx) => (
-                  <Table.Tr key={d.driverName}>
-                    <Table.Td className="num text-xs text-[var(--ink-muted)] pl-5 sm:pl-6">{idx + 1}</Table.Td>
+                  <Table.Tr key={d.driverName} className={idx % 2 === 1 ? "bg-[var(--surface-stripe)]" : ""}>
+                    <Table.Td className="num text-xs text-[var(--ink-muted)] pl-4 sm:pl-5">{idx + 1}</Table.Td>
                     <Table.Td>
                       <button
                         type="button"
@@ -403,7 +403,7 @@ export function OverviewPage({ refreshKey }: { refreshKey: number }) {
                     <Table.Td ta="right" className="num text-[var(--ink-muted)]">
                       {formatCurrency(d.avgPerHour)}/h
                     </Table.Td>
-                    <Table.Td ta="right" className="num font-medium text-emerald-600 dark:text-emerald-400 pr-5 sm:pr-6">
+                    <Table.Td ta="right" className="num font-medium text-emerald-600 dark:text-emerald-400 pr-4 sm:pr-5">
                       {formatCurrency(d.balance)}
                     </Table.Td>
                   </Table.Tr>
