@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { Button, Group, Paper, Stack, Table, Text, TextInput } from "@mantine/core";
 import { ArrowDown, ArrowUp, ArrowUpDown, Download, Search } from "lucide-react";
 import { downloadCsv } from "../../utils/format";
 
@@ -98,52 +99,94 @@ export function DataTable<T>({
   };
 
   return (
-    <div className="portal-card overflow-hidden">
+    <Paper
+      withBorder
+      radius="md"
+      style={{
+        backgroundColor: "var(--surface-card)",
+        borderColor: "var(--border-subtle)",
+        overflow: "hidden"
+      }}
+    >
       {(title || searchFilter || csvFilename || headerActions) && (
-        <div className="p-4 sm:p-5 border-b border-[var(--border-subtle)] flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div>
-            {title && <h3 className="text-base font-semibold text-[var(--ink-primary)]">{title}</h3>}
-            {subtitle && <p className="text-xs text-[var(--ink-muted)] mt-0.5">{subtitle}</p>}
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="px-4 py-3 sm:px-5 border-b border-[var(--border-subtle)] flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <Stack gap={2}>
+            {title && (
+              <Text size="sm" fw={600} c="var(--ink-primary)">
+                {title}
+              </Text>
+            )}
+            {subtitle && (
+              <Text size="xs" c="dimmed">
+                {subtitle}
+              </Text>
+            )}
+          </Stack>
+          <Group gap="xs" wrap="wrap">
             {searchFilter && (
-              <div className="relative flex-1 sm:flex-initial min-w-[165px]">
-                <Search className="h-4 w-4 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={searchPlaceholder}
-                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] pl-9 pr-3 py-2 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[#D4AF37] min-h-[40px]"
-                />
-              </div>
+              <TextInput
+                size="xs"
+                value={query}
+                onChange={(e) => setQuery(e.currentTarget.value)}
+                placeholder={searchPlaceholder}
+                leftSection={<Search className="h-3.5 w-3.5" />}
+                styles={{
+                  input: {
+                    minWidth: 180,
+                    backgroundColor: "var(--surface-inset)",
+                    borderColor: "var(--border-subtle)"
+                  }
+                }}
+              />
             )}
             {headerActions}
             {csvFilename && (
-              <button
+              <Button
                 type="button"
+                size="xs"
+                variant="default"
                 onClick={handleExportCsv}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-2 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#D4AF37]/60 min-h-[40px]"
+                leftSection={<Download className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />}
               >
-                <Download className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />
                 Export CSV
-              </button>
+              </Button>
             )}
-          </div>
+          </Group>
         </div>
       )}
 
       <div className="w-full overflow-x-auto">
-        <table className="w-full border-collapse text-left text-sm">
-          <thead>
-            <tr className="border-b border-[var(--border-subtle)] bg-[var(--surface-inset)] text-xs uppercase tracking-wider text-[var(--ink-muted)]">
+        <Table
+          highlightOnHover
+          horizontalSpacing="sm"
+          verticalSpacing="xs"
+          styles={{
+            table: { fontSize: "0.8125rem" },
+            th: {
+              fontSize: "0.6875rem",
+              fontWeight: 600,
+              textTransform: "uppercase",
+              letterSpacing: "0.05em",
+              color: "var(--ink-muted)",
+              backgroundColor: "var(--surface-inset)",
+              borderBottom: "1px solid var(--border-subtle)",
+              whiteSpace: "nowrap"
+            },
+            td: {
+              borderColor: "var(--border-subtle)",
+              whiteSpace: "nowrap"
+            }
+          }}
+        >
+          <Table.Thead>
+            <Table.Tr>
               {columns.map((col) => {
                 const alignCls =
                   col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left";
                 const sortable = Boolean(col.sortValue);
                 const stickyCls = stickyClasses(col as DataTableColumn<never>, true);
                 return (
-                  <th key={col.key} className={`px-3.5 py-3 font-semibold whitespace-nowrap ${alignCls} ${stickyCls} ${col.className || ""}`}>
+                  <Table.Th key={col.key} className={`${alignCls} ${stickyCls} ${col.className || ""}`}>
                     {sortable ? (
                       <button
                         type="button"
@@ -152,52 +195,58 @@ export function DataTable<T>({
                       >
                         <span>{col.header}</span>
                         {sortCol === col.key ? (
-                          sortDir === "asc" ? <ArrowUp className="h-3.5 w-3.5 text-[#D4AF37]" /> : <ArrowDown className="h-3.5 w-3.5 text-[#D4AF37]" />
+                          sortDir === "asc" ? (
+                            <ArrowUp className="h-3.5 w-3.5 text-[#D4AF37]" />
+                          ) : (
+                            <ArrowDown className="h-3.5 w-3.5 text-[#D4AF37]" />
+                          )
                         ) : (
-                          <ArrowUpDown className="h-3 w-3 opacity-50" />
+                          <ArrowUpDown className="h-3 w-3 opacity-45" />
                         )}
                       </button>
                     ) : (
                       col.header
                     )}
-                  </th>
+                  </Table.Th>
                 );
               })}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[var(--border-subtle)]">
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
             {sorted.length === 0 ? (
-              <tr>
-                <td colSpan={columns.length} className="px-4 py-8 text-center text-sm text-[var(--ink-muted)]">
+              <Table.Tr>
+                <Table.Td colSpan={columns.length} className="py-8 text-center text-sm text-[var(--ink-muted)]">
                   No matching records found.
-                </td>
-              </tr>
+                </Table.Td>
+              </Table.Tr>
             ) : (
               sorted.map((row, idx) => (
-                <tr
+                <Table.Tr
                   key={rowKey(row, idx)}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  className={`${
-                    onRowClick ? "cursor-pointer hover:bg-[#D4AF37]/[0.08]" : "hover:bg-[#D4AF37]/[0.04]"
-                  } transition-colors`}
+                  className={onRowClick ? "cursor-pointer" : undefined}
                 >
                   {columns.map((col) => {
                     const alignCls =
                       col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left";
                     const stickyCls = stickyClasses(col as DataTableColumn<never>, false);
                     return (
-                      <td key={col.key} className={`px-3.5 py-3 whitespace-nowrap ${alignCls} ${stickyCls} ${col.className || ""}`}>
+                      <Table.Td key={col.key} className={`${alignCls} ${stickyCls} ${col.className || ""}`}>
                         {col.render(row)}
-                      </td>
+                      </Table.Td>
                     );
                   })}
-                </tr>
+                </Table.Tr>
               ))
             )}
-          </tbody>
-          {footerRow && <tfoot className="border-t-2 border-[#D4AF37]/45 bg-[var(--surface-inset)] font-semibold">{footerRow}</tfoot>}
-        </table>
+          </Table.Tbody>
+          {footerRow && (
+            <Table.Tfoot className="border-t-2 border-[#D4AF37]/40 bg-[var(--surface-inset)] font-semibold">
+              {footerRow}
+            </Table.Tfoot>
+          )}
+        </Table>
       </div>
-    </div>
+    </Paper>
   );
 }

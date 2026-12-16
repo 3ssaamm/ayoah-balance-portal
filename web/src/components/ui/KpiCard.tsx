@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useState } from "react";
+import { ActionIcon, Group, Paper, Popover, Stack, Text } from "@mantine/core";
 import { ArrowDownRight, ArrowUpRight, Info } from "lucide-react";
 
 interface KpiCardProps {
@@ -15,97 +16,104 @@ export function KpiCard({ label, value, sublabel, deltaPct, icon, accent = false
   const hasDelta = deltaPct !== null && deltaPct !== undefined && !isNaN(deltaPct);
   const isPositive = hasDelta && deltaPct >= 0;
   const [infoOpen, setInfoOpen] = useState(false);
-  const cardRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!infoOpen) return;
-    const handlePointerDown = (e: MouseEvent) => {
-      if (cardRef.current && !cardRef.current.contains(e.target as Node)) {
-        setInfoOpen(false);
-      }
-    };
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setInfoOpen(false);
-    };
-    document.addEventListener("mousedown", handlePointerDown);
-    document.addEventListener("keydown", handleKey);
-    return () => {
-      document.removeEventListener("mousedown", handlePointerDown);
-      document.removeEventListener("keydown", handleKey);
-    };
-  }, [infoOpen]);
 
   return (
-    <div ref={cardRef} className="portal-card portal-card-interactive relative p-4 sm:p-5 flex flex-col justify-between gap-3">
-      <div className="flex items-start justify-between gap-2">
-        <div className="inline-flex items-center gap-1.5 min-w-0">
-          <span className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-            {label}
-          </span>
-          {info && (
-            <button
-              type="button"
-              aria-label={`Explain ${label}`}
-              aria-expanded={infoOpen}
-              onClick={(e) => {
-                e.stopPropagation();
-                setInfoOpen((v) => !v);
-              }}
-              className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                infoOpen
-                  ? "border-[#D4AF37] bg-[#D4AF37]/20 text-[#856814] dark:text-[#F0DC82]"
-                  : "border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--ink-muted)] hover:border-[#D4AF37]/60 hover:text-[#856814] dark:hover:text-[#F0DC82]"
-              }`}
-            >
-              <Info className="h-3 w-3" />
-            </button>
-          )}
-        </div>
-        {icon && (
-          <span
-            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
-              accent
-                ? "bg-[#D4AF37]/15 text-[#856814] dark:text-[#F0DC82] border-[#D4AF37]/40"
-                : "portal-inset text-[var(--ink-secondary)]"
-            }`}
+    <Paper
+      withBorder
+      radius="md"
+      p="md"
+      className="portal-card portal-card-interactive flex flex-col justify-between gap-2.5"
+      style={{
+        backgroundColor: "var(--surface-card)",
+        borderColor: accent ? "var(--border-accent)" : "var(--border-subtle)"
+      }}
+    >
+      <Group justify="space-between" align="center" gap="xs" wrap="nowrap">
+        <Group gap={6} align="center" wrap="nowrap" style={{ minWidth: 0 }}>
+          <Text
+            size="11px"
+            fw={600}
+            tt="uppercase"
+            c="dimmed"
+            style={{ letterSpacing: "0.06em" }}
+            truncate
           >
+            {label}
+          </Text>
+          {info && (
+            <Popover
+              opened={infoOpen}
+              onChange={setInfoOpen}
+              width={260}
+              position="bottom-start"
+              withArrow
+              shadow="md"
+              withinPortal={false}
+              transitionProps={{ duration: 0 }}
+            >
+              <Popover.Target>
+                <ActionIcon
+                  type="button"
+                  size="xs"
+                  variant="subtle"
+                  color="gray"
+                  aria-label={`Explain ${label}`}
+                  aria-expanded={infoOpen}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setInfoOpen((v) => !v);
+                  }}
+                >
+                  <Info className="h-3.5 w-3.5" />
+                </ActionIcon>
+              </Popover.Target>
+              <Popover.Dropdown
+                style={{
+                  backgroundColor: "var(--surface-card)",
+                  borderColor: "var(--border-subtle)"
+                }}
+              >
+                <Text size="xs" lh={1.5} c="var(--ink-primary)">
+                  {info}
+                </Text>
+              </Popover.Dropdown>
+            </Popover>
+          )}
+        </Group>
+        {icon && (
+          <span className="text-[var(--ink-muted)] opacity-70 shrink-0" aria-hidden="true">
             {icon}
           </span>
         )}
-      </div>
+      </Group>
 
-      {info && infoOpen && (
-        <div
-          role="tooltip"
-          className="absolute left-3 right-3 top-12 z-30 rounded-xl border border-[#D4AF37]/50 bg-[var(--surface-card)] p-3 text-xs leading-relaxed text-[var(--ink-primary)] shadow-xl"
-        >
-          {info}
-        </div>
-      )}
-
-      <div className="flex items-baseline justify-between gap-2 flex-wrap">
-        <div
+      <Group justify="space-between" align="baseline" gap="xs" wrap="wrap">
+        <span
           className={`font-mono text-xl sm:text-2xl font-semibold tracking-tight tabular-nums ${
             accent ? "text-[#856814] dark:text-[#F0DC82]" : "text-[var(--ink-primary)]"
           }`}
         >
           {value}
-        </div>
+        </span>
         {hasDelta && (
           <span
-            className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums ${
-              isPositive
-                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                : "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+            className={`inline-flex items-center gap-0.5 text-xs font-medium tabular-nums ${
+              isPositive ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
             }`}
           >
             {isPositive ? <ArrowUpRight className="h-3.5 w-3.5" /> : <ArrowDownRight className="h-3.5 w-3.5" />}
             {Math.abs(deltaPct).toFixed(1)}%
           </span>
         )}
-      </div>
+      </Group>
 
-      {sublabel && <div className="text-xs text-[var(--ink-muted)]">{sublabel}</div>}
-    </div>
+      {sublabel && (
+        <Stack gap={0}>
+          <Text size="xs" c="dimmed" lh={1.35}>
+            {sublabel}
+          </Text>
+        </Stack>
+      )}
+    </Paper>
   );
 }

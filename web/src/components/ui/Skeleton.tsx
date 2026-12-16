@@ -1,16 +1,33 @@
+import { Paper, SimpleGrid, Skeleton, Stack } from "@mantine/core";
+
 export function PageSkeleton() {
   return (
-    <div className="space-y-6 animate-pulse">
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+    <Stack gap="lg">
+      <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
         {Array.from({ length: 6 }).map((_, idx) => (
-          <div key={idx} className="portal-card p-5 space-y-3">
-            <div className="h-3 w-24 rounded bg-[#D4AF37]/25" />
-            <div className="h-7 w-36 rounded bg-slate-400/20" />
-            <div className="h-3 w-28 rounded bg-slate-400/15" />
-          </div>
+          <Paper
+            key={idx}
+            withBorder
+            radius="md"
+            p="md"
+            style={{ backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" }}
+          >
+            <Stack gap="xs">
+              <Skeleton height={10} width="42%" radius="sm" />
+              <Skeleton height={24} width="65%" radius="sm" />
+              <Skeleton height={10} width="52%" radius="sm" />
+            </Stack>
+          </Paper>
         ))}
-      </div>
-      <div className="portal-card p-5 h-72 bg-slate-400/10" />
-    </div>
+      </SimpleGrid>
+      <Paper
+        withBorder
+        radius="md"
+        p="md"
+        style={{ backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" }}
+      >
+        <Skeleton height={260} radius="sm" />
+      </Paper>
+    </Stack>
   );
 }

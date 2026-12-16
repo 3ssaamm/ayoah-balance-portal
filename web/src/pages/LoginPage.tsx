@@ -1,4 +1,18 @@
 import React, { useState } from "react";
+import {
+  Alert,
+  Anchor,
+  Button,
+  Checkbox,
+  Divider,
+  Group,
+  Paper,
+  PasswordInput,
+  SegmentedControl,
+  Stack,
+  Text,
+  TextInput
+} from "@mantine/core";
 import { ArrowRight, CheckCircle2, Mail, Monitor, Moon, ShieldCheck, Sparkles, Sun } from "lucide-react";
 import { PORTAL_ENV } from "../config/env";
 import { callPortalApi } from "../api/client";
@@ -56,186 +70,223 @@ export function LoginPage() {
     }
   };
 
-  const themes: { id: ThemePreference; label: string; icon: React.ReactNode }[] = [
-    { id: "system", label: "System", icon: <Monitor className="h-3.5 w-3.5" /> },
-    { id: "light", label: "Light", icon: <Sun className="h-3.5 w-3.5" /> },
-    { id: "dark", label: "Dark", icon: <Moon className="h-3.5 w-3.5" /> }
-  ];
-
   return (
-    <div className="min-h-screen flex flex-col justify-between p-4 sm:p-8 portal-ambient-stage">
+    <div className="min-h-screen flex flex-col justify-between p-4 sm:p-8 bg-[var(--bg-canvas)]">
       <header className="flex items-center justify-between max-w-5xl w-full mx-auto">
-        <div className="flex items-center gap-3">
+        <Group gap="sm">
           <AyoahLogo compact />
-          <span className="hidden sm:inline text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+          <Text size="xs" fw={600} tt="uppercase" c="dimmed" visibleFrom="sm" style={{ letterSpacing: "0.06em" }}>
             Balance Portal
-          </span>
-        </div>
+          </Text>
+        </Group>
 
-        <div className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-0.5">
-          {themes.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setPreference(t.id)}
-              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-semibold min-h-[32px] transition-colors ${
-                preference === t.id ? "bg-[#D4AF37] text-[#2C333B]" : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-              }`}
-            >
-              {t.icon}
-              <span className="hidden sm:inline">{t.label}</span>
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          size="xs"
+          aria-label="Theme preference"
+          value={preference}
+          onChange={(val) => setPreference(val as ThemePreference)}
+          data={[
+            {
+              value: "system",
+              label: (
+                <span className="inline-flex items-center gap-1">
+                  <Monitor className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">System</span>
+                </span>
+              )
+            },
+            {
+              value: "light",
+              label: (
+                <span className="inline-flex items-center gap-1">
+                  <Sun className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Light</span>
+                </span>
+              )
+            },
+            {
+              value: "dark",
+              label: (
+                <span className="inline-flex items-center gap-1">
+                  <Moon className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Dark</span>
+                </span>
+              )
+            }
+          ]}
+        />
       </header>
 
       <main className="my-auto py-8 flex items-center justify-center">
-        <div className="portal-card w-full max-w-md p-6 sm:p-8 shadow-xl space-y-6">
-          <div className="space-y-2.5">
-            <StatusBadge tone="gold">
-              {PORTAL_ENV.environmentMode === "production" ? "FLEET OPERATIONS PORTAL" : "LIVE SANDBOX · ZERO PII"}
-            </StatusBadge>
-            <h1 className="text-2xl font-bold tracking-tight text-[var(--ink-primary)] pt-1">
-              {forgotMode ? (
-                <>
-                  Reset your <span className="text-[#856814] dark:text-[#D4AF37]">Password</span>
-                </>
-              ) : (
-                <>
-                  Sign in to <span className="text-[#856814] dark:text-[#D4AF37]">Operations</span>
-                </>
-              )}
-            </h1>
-            <p className="text-sm text-[var(--ink-muted)]">
-              {forgotMode
-                ? "Enter your work email and we will send a password reset link."
-                : "Authorized AYOAH Go Transportation operations staff and drivers."}
-            </p>
-          </div>
+        <Paper
+          withBorder
+          radius="md"
+          p={{ base: "lg", sm: "xl" }}
+          w="100%"
+          maw={420}
+          style={{
+            backgroundColor: "var(--surface-card)",
+            borderColor: "var(--border-subtle)"
+          }}
+        >
+          <Stack gap="lg">
+            <Stack gap={8}>
+              <div>
+                <StatusBadge tone="gold">
+                  {PORTAL_ENV.environmentMode === "production" ? "FLEET OPERATIONS PORTAL" : "LIVE SANDBOX · ZERO PII"}
+                </StatusBadge>
+              </div>
+              <h1 className="text-2xl font-bold tracking-tight text-[var(--ink-primary)] pt-0.5">
+                {forgotMode ? (
+                  <>
+                    Reset your <span className="text-[#856814] dark:text-[#D4AF37]">Password</span>
+                  </>
+                ) : (
+                  <>
+                    Sign in to <span className="text-[#856814] dark:text-[#D4AF37]">Operations</span>
+                  </>
+                )}
+              </h1>
+              <Text size="xs" c="dimmed">
+                {forgotMode
+                  ? "Enter your work email and we will send a password reset link."
+                  : "Authorized AYOAH Go Transportation operations staff and drivers."}
+              </Text>
+            </Stack>
 
-          {errorMsg && (
-            <div role="alert" className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs font-medium text-rose-700 dark:text-rose-300">
-              {errorMsg}
-            </div>
-          )}
+            {errorMsg && (
+              <Alert color="red" variant="light" radius="sm" role="alert">
+                <Text size="xs">{errorMsg}</Text>
+              </Alert>
+            )}
 
-          {resetSentMsg && (
-            <div role="status" className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-start gap-2">
-              <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
-              <span>{resetSentMsg}</span>
-            </div>
-          )}
+            {resetSentMsg && (
+              <Alert color="teal" variant="light" radius="sm" icon={<CheckCircle2 className="h-4 w-4" />} role="status">
+                <Text size="xs">{resetSentMsg}</Text>
+              </Alert>
+            )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <label htmlFor="login-email" className="block text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-                Work Email
-              </label>
-              <input
-                id="login-email"
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="ops@ayoahgo.com"
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 py-2.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[#D4AF37] min-h-[44px]"
-              />
-            </div>
+            <form onSubmit={handleSubmit}>
+              <Stack gap="md">
+                <TextInput
+                  id="login-email"
+                  label="Work Email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.currentTarget.value)}
+                  placeholder="ops@ayoahgo.com"
+                  size="sm"
+                />
 
-            {!forgotMode && (
+                {!forgotMode && (
+                  <>
+                    <div>
+                      <Group justify="space-between" mb={4}>
+                        <label
+                          htmlFor="login-password"
+                          className="text-sm font-medium text-[var(--ink-primary)]"
+                        >
+                          Password
+                        </label>
+                        <Anchor
+                          component="button"
+                          type="button"
+                          size="xs"
+                          fw={600}
+                          c="#D4AF37"
+                          onClick={() => {
+                            setForgotMode(true);
+                            setErrorMsg(null);
+                            setResetSentMsg(null);
+                          }}
+                        >
+                          Forgot password?
+                        </Anchor>
+                      </Group>
+                      <PasswordInput
+                        id="login-password"
+                        required
+                        autoComplete="current-password"
+                        value={password}
+                        onChange={(e) => setPassword(e.currentTarget.value)}
+                        placeholder="••••••••••••"
+                        size="sm"
+                      />
+                    </div>
+
+                    <Checkbox
+                      label="Keep me signed in"
+                      checked={rememberMe}
+                      onChange={(e) => setRememberMe(e.currentTarget.checked)}
+                      color="ayoahGold"
+                      size="xs"
+                    />
+                  </>
+                )}
+
+                <Button
+                  type="submit"
+                  fullWidth
+                  size="sm"
+                  color="ayoahGold"
+                  c="#171C24"
+                  loading={submitting}
+                  leftSection={forgotMode ? <Mail className="h-4 w-4" /> : undefined}
+                  rightSection={!forgotMode ? <ArrowRight className="h-4 w-4" /> : undefined}
+                >
+                  {submitting
+                    ? forgotMode
+                      ? "Sending reset link..."
+                      : "Signing in..."
+                    : forgotMode
+                    ? "Send Reset Link"
+                    : "Sign In"}
+                </Button>
+
+                {forgotMode && (
+                  <Button
+                    type="button"
+                    variant="subtle"
+                    color="gray"
+                    size="xs"
+                    onClick={() => {
+                      setForgotMode(false);
+                      setErrorMsg(null);
+                      setResetSentMsg(null);
+                    }}
+                  >
+                    Back to Sign In
+                  </Button>
+                )}
+              </Stack>
+            </form>
+
+            {PORTAL_ENV.isDemoAllowed && !forgotMode && (
               <>
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <label htmlFor="login-password" className="block text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-                      Password
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setForgotMode(true);
-                        setErrorMsg(null);
-                        setResetSentMsg(null);
-                      }}
-                      className="text-xs font-semibold text-[#856814] dark:text-[#F0DC82] hover:underline"
-                    >
-                      Forgot password?
-                    </button>
-                  </div>
-                  <input
-                    id="login-password"
-                    type="password"
-                    required
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••••••"
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 py-2.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[#D4AF37] min-h-[44px]"
-                  />
-                </div>
-
-                <label className="inline-flex items-center gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                    className="h-4 w-4 rounded accent-[#D4AF37]"
-                  />
-                  <span>Keep me signed in</span>
-                </label>
+                <Divider color="var(--border-subtle)" />
+                <Stack gap={6}>
+                  <Button
+                    type="button"
+                    fullWidth
+                    size="sm"
+                    variant="light"
+                    color="ayoahGold"
+                    onClick={handleDemo}
+                    disabled={submitting}
+                    leftSection={<Sparkles className="h-4 w-4" />}
+                  >
+                    Enter Live Demo (Admin)
+                  </Button>
+                  <Text size="11px" c="dimmed" ta="center">
+                    Synthetic zero-PII dataset modeling AYOAH Go payroll, loans, and daily balances.
+                  </Text>
+                </Stack>
               </>
             )}
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#D4AF37] hover:bg-[#E5C558] text-[#2C333B] font-semibold text-sm py-3 px-5 transition-colors disabled:opacity-60 min-h-[44px]"
-            >
-              {forgotMode ? <Mail className="h-4 w-4" /> : null}
-              <span>
-                {submitting
-                  ? forgotMode
-                    ? "Sending reset link..."
-                    : "Signing in..."
-                  : forgotMode
-                  ? "Send Reset Link"
-                  : "Sign In"}
-              </span>
-              {!forgotMode && <ArrowRight className="h-4 w-4" />}
-            </button>
-
-            {forgotMode && (
-              <button
-                type="button"
-                onClick={() => {
-                  setForgotMode(false);
-                  setErrorMsg(null);
-                  setResetSentMsg(null);
-                }}
-                className="w-full text-center text-xs font-semibold text-[var(--ink-muted)] hover:text-[var(--ink-primary)] py-1"
-              >
-                Back to Sign In
-              </button>
-            )}
-          </form>
-
-          {PORTAL_ENV.isDemoAllowed && !forgotMode && (
-            <div className="border-t border-[var(--border-subtle)] pt-5 space-y-2.5">
-              <button
-                type="button"
-                onClick={handleDemo}
-                disabled={submitting}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-full border border-[#D4AF37]/50 bg-[#D4AF37]/12 hover:bg-[#D4AF37]/22 text-[#856814] dark:text-[#F0DC82] font-semibold text-sm py-3 px-5 transition-colors min-h-[44px]"
-              >
-                <Sparkles className="h-4 w-4" />
-                Enter Live Demo (Admin)
-              </button>
-              <p className="text-[11px] text-center text-[var(--ink-muted)]">
-                Synthetic zero-PII dataset modeling AYOAH Go payroll, loans, and daily balances.
-              </p>
-            </div>
-          )}
-        </div>
+          </Stack>
+        </Paper>
       </main>
 
       <footer className="text-center text-xs text-[var(--ink-muted)] flex items-center justify-center gap-1.5">

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { HashRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { MantineProvider } from "@mantine/core";
 import type { PortalRole } from "@shared/types/api";
 import { callPortalApi, invalidatePortalCache, registerSyncedAtHandler } from "./api/client";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { DriverDrawerProvider } from "./context/DriverDrawerContext";
-import { ThemeProvider } from "./context/ThemeContext";
+import { ThemeProvider, useTheme } from "./context/ThemeContext";
+import { ayoahMantineTheme } from "./theme/mantineTheme";
 import { AppShell } from "./components/layout/AppShell";
 import { LoginPage } from "./pages/LoginPage";
 import { OverviewPage } from "./pages/OverviewPage";
@@ -168,6 +170,15 @@ function AuthenticatedPortal({
   );
 }
 
+function MantineBridge({ children }: { children: React.ReactNode }) {
+  const { resolved } = useTheme();
+  return (
+    <MantineProvider theme={ayoahMantineTheme} forceColorScheme={resolved}>
+      {children}
+    </MantineProvider>
+  );
+}
+
 export function App() {
   const [inviteInfo, setInviteInfo] = useState<{ token: string; mode: "invite" | "recovery" } | null>(() =>
     extractSupabaseHashInviteToken()
@@ -175,17 +186,19 @@ export function App() {
 
   return (
     <ThemeProvider>
-      <AuthProvider>
-        <DriverDrawerProvider>
-          <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-            <AuthenticatedPortal
-              inviteAccessToken={inviteInfo?.token ?? null}
-              inviteMode={inviteInfo?.mode ?? "invite"}
-              onClearInviteToken={() => setInviteInfo(null)}
-            />
-          </HashRouter>
-        </DriverDrawerProvider>
-      </AuthProvider>
+      <MantineBridge>
+        <AuthProvider>
+          <DriverDrawerProvider>
+            <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+              <AuthenticatedPortal
+                inviteAccessToken={inviteInfo?.token ?? null}
+                inviteMode={inviteInfo?.mode ?? "invite"}
+                onClearInviteToken={() => setInviteInfo(null)}
+              />
+            </HashRouter>
+          </DriverDrawerProvider>
+        </AuthProvider>
+      </MantineBridge>
     </ThemeProvider>
   );
 }

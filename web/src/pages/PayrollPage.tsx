@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { ActionIcon, Alert, Button, Group, Paper, Select, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { ChevronLeft, ChevronRight, Columns3, CreditCard, FileText, Sparkles } from "lucide-react";
 import type { AdvanceRow, DriverPayslipDetail, WeeklyPayrollMeta, WeeklyPayrollResponse, WeeklySettingsRow } from "@shared/types/api";
 import { callPortalApi, getCachedPortalData } from "../api/client";
@@ -276,17 +277,19 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
       align: "center",
       sticky: showAllColumns ? "right" : undefined,
       render: (r) => (
-        <button
+        <Button
           type="button"
+          size="xs"
+          variant="light"
+          color="ayoahGold"
           onClick={(e) => {
             e.stopPropagation();
             void openPayslip(r.driverName);
           }}
-          className="inline-flex items-center gap-1 rounded-lg border border-[#D4AF37]/45 bg-[#D4AF37]/12 hover:bg-[#D4AF37]/25 px-2.5 py-1.5 text-xs font-semibold text-[#856814] dark:text-[#F0DC82] min-h-[34px] transition-colors"
+          leftSection={<FileText className="h-3 w-3" />}
         >
-          <FileText className="h-3.5 w-3.5" />
           View
-        </button>
+        </Button>
       )
     }
   ];
@@ -315,123 +318,139 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
   const t = data.settingsTotals;
 
   return (
-    <div className="space-y-6">
+    <Stack gap="lg">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--ink-primary)]">
             Weekly Payroll &amp; Payslips
           </h1>
-          <p className="text-xs sm:text-sm text-[var(--ink-muted)] mt-0.5">
+          <Text size="xs" c="dimmed" mt={2}>
             Driver settlements, advances, loan amortization &amp; promo rates
-          </p>
+          </Text>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <Group gap="xs" wrap="wrap">
           {tab !== "ledgers" && latestLiveWeek && !data.week.isLiveEstimate && (
-            <button
+            <Button
               type="button"
+              size="xs"
+              variant="light"
+              color="ayoahGold"
               onClick={() => setSelectedWeek(latestLiveWeek.weekKey)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/50 bg-[#D4AF37]/15 hover:bg-[#D4AF37]/25 px-3 py-1.5 text-xs font-semibold text-[#856814] dark:text-[#F0DC82] min-h-[38px] transition-colors"
+              leftSection={<Sparkles className="h-3.5 w-3.5" />}
             >
-              <Sparkles className="h-3.5 w-3.5" />
               Live Current Week
-            </button>
+            </Button>
           )}
 
           {tab !== "ledgers" && (
-            <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-1">
-              {monthGroups.length > 1 && (
-                <select
-                  aria-label="Select Payroll Month"
-                  value={activeMonthBucket}
-                  onChange={(e) => {
-                    const chosenGroup = monthGroups.find((g) => g.monthKey === e.target.value);
-                    if (chosenGroup?.weeks[0]) {
-                      setSelectedWeek(chosenGroup.weeks[0].weekKey);
-                    }
+            <Paper
+              withBorder
+              radius="sm"
+              p={4}
+              style={{ backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" }}
+            >
+              <Group gap={6} wrap="wrap">
+                {monthGroups.length > 1 && (
+                  <Select
+                    aria-label="Select Payroll Month"
+                    size="xs"
+                    allowDeselect={false}
+                    searchable
+                    w={140}
+                    value={activeMonthBucket}
+                    onChange={(val) => {
+                      if (!val) return;
+                      const chosenGroup = monthGroups.find((g) => g.monthKey === val);
+                      if (chosenGroup?.weeks[0]) {
+                        setSelectedWeek(chosenGroup.weeks[0].weekKey);
+                      }
+                    }}
+                    data={monthGroups.map((g) => ({ value: g.monthKey, label: g.monthLabel }))}
+                  />
+                )}
+
+                <ActionIcon
+                  type="button"
+                  size="sm"
+                  variant="default"
+                  aria-label="Previous Payroll Week"
+                  disabled={!canGoOlder}
+                  onClick={() => {
+                    if (canGoOlder) setSelectedWeek(sortedWeeks[activeWeekIndex + 1].weekKey);
                   }}
-                  className="rounded-lg bg-[var(--surface-inset)] px-2.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)] min-h-[36px] border border-[var(--border-subtle)]"
+                  title="Older week"
                 >
-                  {monthGroups.map((g) => (
-                    <option key={g.monthKey} value={g.monthKey}>
-                      {g.monthLabel}
-                    </option>
-                  ))}
-                </select>
-              )}
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </ActionIcon>
 
-              <button
-                type="button"
-                aria-label="Previous Payroll Week"
-                disabled={!canGoOlder}
-                onClick={() => {
-                  if (canGoOlder) setSelectedWeek(sortedWeeks[activeWeekIndex + 1].weekKey);
-                }}
-                title="Older week"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--ink-primary)] hover:border-[#D4AF37]/60 disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
+                <Select
+                  aria-label="Select Payroll Week"
+                  size="xs"
+                  allowDeselect={false}
+                  searchable
+                  w={215}
+                  value={activeWeekKey}
+                  onChange={(val) => {
+                    if (val) setSelectedWeek(val);
+                  }}
+                  data={weeksInSelectedMonth.map((w) => ({
+                    value: w.weekKey,
+                    label: formatWeekDisplayLabel(w)
+                  }))}
+                />
 
-              <select
-                aria-label="Select Payroll Week"
-                value={activeWeekKey}
-                onChange={(e) => setSelectedWeek(e.target.value)}
-                className="rounded-lg bg-transparent px-2.5 py-1.5 text-xs sm:text-sm font-semibold text-[var(--ink-primary)] min-h-[36px]"
-              >
-                {weeksInSelectedMonth.map((w) => (
-                  <option key={w.weekKey} value={w.weekKey}>
-                    {formatWeekDisplayLabel(w)}
-                  </option>
-                ))}
-              </select>
-
-              <button
-                type="button"
-                aria-label="Next Payroll Week"
-                disabled={!canGoNewer}
-                onClick={() => {
-                  if (canGoNewer) setSelectedWeek(sortedWeeks[activeWeekIndex - 1].weekKey);
-                }}
-                title="Newer week"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--ink-primary)] hover:border-[#D4AF37]/60 disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
+                <ActionIcon
+                  type="button"
+                  size="sm"
+                  variant="default"
+                  aria-label="Next Payroll Week"
+                  disabled={!canGoNewer}
+                  onClick={() => {
+                    if (canGoNewer) setSelectedWeek(sortedWeeks[activeWeekIndex - 1].weekKey);
+                  }}
+                  title="Newer week"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </ActionIcon>
+              </Group>
+            </Paper>
           )}
 
-          <div className="inline-flex flex-wrap rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-0.5">
-            <button
+          <Group gap={4} wrap="wrap">
+            <Button
               type="button"
+              size="xs"
+              variant={tab === "settings" ? "filled" : "default"}
+              color={tab === "settings" ? "ayoahGold" : "gray"}
+              c={tab === "settings" ? "#171C24" : undefined}
               onClick={() => setTab("settings")}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold min-h-[36px] transition-colors ${
-                tab === "settings" ? "bg-[#D4AF37] text-[#2C333B]" : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-              }`}
             >
               Payroll Audit ({data.settingsRows.length})
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              size="xs"
+              variant={tab === "advances" ? "filled" : "default"}
+              color={tab === "advances" ? "ayoahGold" : "gray"}
+              c={tab === "advances" ? "#171C24" : undefined}
               onClick={() => setTab("advances")}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold min-h-[36px] transition-colors ${
-                tab === "advances" ? "bg-[#D4AF37] text-[#2C333B]" : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-              }`}
             >
               Advances ({data.advances.length})
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              size="xs"
+              variant={tab === "ledgers" ? "filled" : "default"}
+              color={tab === "ledgers" ? "ayoahGold" : "gray"}
+              c={tab === "ledgers" ? "#171C24" : undefined}
               onClick={() => setTab("ledgers")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold min-h-[36px] transition-colors ${
-                tab === "ledgers" ? "bg-[#D4AF37] text-[#2C333B]" : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-              }`}
+              leftSection={<CreditCard className="h-3.5 w-3.5" />}
             >
-              <CreditCard className="h-3.5 w-3.5" />
               Loans &amp; Promos
-            </button>
-          </div>
-        </div>
+            </Button>
+          </Group>
+        </Group>
       </div>
 
       {error && <ErrorBanner message={error} onRetry={() => load(selectedWeek || undefined)} />}
@@ -441,20 +460,19 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
       ) : (
         <>
           {data.week.isLiveEstimate && (
-            <div className="rounded-xl border border-[#D4AF37]/50 bg-[#D4AF37]/12 p-3.5 flex items-start gap-2.5 text-xs text-[#856814] dark:text-[#F0DC82]">
-              <Sparkles className="h-4 w-4 shrink-0 mt-0.5" />
-              <div>
+            <Alert color="ayoahGold" variant="light" radius="md" icon={<Sparkles className="h-4 w-4" />}>
+              <Text size="xs">
                 <strong>LIVE ESTIMATE · FROM DAILY BALANCE:</strong> Calculated from active Daily Balance shifts + Master DB rates and eligible loan installments. Cash advances, manual overrides, and refunds from a finalized Saturday sheet are not yet locked.
-              </div>
-            </div>
+              </Text>
+            </Alert>
           )}
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <SimpleGrid cols={{ base: 2, lg: 4 }} spacing="md">
             <KpiCard label="Total Driver Payout" value={formatCurrency(t.driverBalance)} sublabel={`${data.settingsRows.length} drivers`} accent />
             <KpiCard label="Company Fee" value={formatCurrency(t.companyFee)} sublabel={`Weighted rate ${formatPercent(t.weightedRate, 1)}`} accent />
             <KpiCard label="Loan Deductions" value={formatCurrency(t.loanDeduction)} sublabel={`${t.overrideCount} manual rate override(s)`} />
             <KpiCard label="Advances + 3% Fee" value={formatCurrency(data.advancesTotals.totalDeduction)} sublabel={`Fee: ${formatCurrency(data.advancesTotals.fee)}`} />
-          </div>
+          </SimpleGrid>
 
           {tab === "settings" ? (
             <DataTable
@@ -468,52 +486,50 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
               searchFilter={(r, q) => r.driverName.toLowerCase().includes(q)}
               csvFilename={`ayoah-payroll-${data.week.weekKey}.csv`}
               headerActions={
-                <button
+                <Button
                   type="button"
+                  size="xs"
+                  variant={showAllColumns ? "light" : "default"}
+                  color={showAllColumns ? "ayoahGold" : "gray"}
                   onClick={() => setShowAllColumns((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold min-h-[40px] transition-colors ${
-                    showAllColumns
-                      ? "border-[#D4AF37]/60 bg-[#D4AF37]/15 text-[#856814] dark:text-[#F0DC82]"
-                      : "border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--ink-primary)] hover:border-[#D4AF37]/60"
-                  }`}
+                  leftSection={<Columns3 className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />}
                 >
-                  <Columns3 className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />
                   {showAllColumns ? "Compact (8 cols)" : "Full Audit (14 cols)"}
-                </button>
+                </Button>
               }
               footerRow={
                 showAllColumns ? (
-                  <tr className="font-mono text-xs tabular-nums">
-                    <td className="px-3.5 py-3 font-sans font-bold sticky left-0 z-10 bg-[var(--surface-inset)] border-r border-[var(--border-subtle)]">Total</td>
-                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.grossFare)}</td>
-                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.tolls)}</td>
-                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.priceNoToll)}</td>
-                    <td className="px-3.5 py-3 text-center">{formatPercent(t.weightedRate, 2)}</td>
-                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.driverTotal)}</td>
-                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.cashCollected)}</td>
-                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.creditsDebits)}</td>
-                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.refundsAdditions)}</td>
-                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.loanDeduction)}</td>
-                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.companyFee)}</td>
-                    <td className="px-3.5 py-3" />
-                    <td className="px-3.5 py-3 text-right text-emerald-600 dark:text-emerald-400 font-bold sticky right-[86px] z-10 bg-[var(--surface-inset)] border-l border-[var(--border-subtle)]">
+                  <Table.Tr className="font-mono text-xs tabular-nums">
+                    <Table.Td className="font-sans font-bold sticky left-0 z-10 bg-[var(--surface-inset)] border-r border-[var(--border-subtle)]">Total</Table.Td>
+                    <Table.Td ta="right">{formatCurrency(t.grossFare)}</Table.Td>
+                    <Table.Td ta="right">{formatCurrency(t.tolls)}</Table.Td>
+                    <Table.Td ta="right">{formatCurrency(t.priceNoToll)}</Table.Td>
+                    <Table.Td ta="center">{formatPercent(t.weightedRate, 2)}</Table.Td>
+                    <Table.Td ta="right">{formatCurrency(t.driverTotal)}</Table.Td>
+                    <Table.Td ta="right">{formatCurrency(t.cashCollected)}</Table.Td>
+                    <Table.Td ta="right">{formatCurrency(t.creditsDebits)}</Table.Td>
+                    <Table.Td ta="right">{formatCurrency(t.refundsAdditions)}</Table.Td>
+                    <Table.Td ta="right">{formatCurrency(t.loanDeduction)}</Table.Td>
+                    <Table.Td ta="right">{formatCurrency(t.companyFee)}</Table.Td>
+                    <Table.Td />
+                    <Table.Td ta="right" className="text-emerald-600 dark:text-emerald-400 font-bold sticky right-[86px] z-10 bg-[var(--surface-inset)] border-l border-[var(--border-subtle)]">
                       {formatCurrency(t.driverBalance)}
-                    </td>
-                    <td className="px-3.5 py-3 sticky right-0 z-10 bg-[var(--surface-inset)] border-l border-[var(--border-subtle)]" />
-                  </tr>
+                    </Table.Td>
+                    <Table.Td className="sticky right-0 z-10 bg-[var(--surface-inset)] border-l border-[var(--border-subtle)]" />
+                  </Table.Tr>
                 ) : (
-                  <tr className="font-mono text-xs tabular-nums">
-                    <td className="px-3.5 py-3 font-sans font-bold">Total</td>
-                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.grossFare)}</td>
-                    <td className="px-3.5 py-3 text-center">{formatPercent(t.weightedRate, 2)}</td>
-                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.cashCollected)}</td>
-                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.loanDeduction)}</td>
-                    <td className="px-3.5 py-3 text-right">{formatCurrency(t.companyFee)}</td>
-                    <td className="px-3.5 py-3 text-right text-emerald-600 dark:text-emerald-400 font-bold">
+                  <Table.Tr className="font-mono text-xs tabular-nums">
+                    <Table.Td className="font-sans font-bold">Total</Table.Td>
+                    <Table.Td ta="right">{formatCurrency(t.grossFare)}</Table.Td>
+                    <Table.Td ta="center">{formatPercent(t.weightedRate, 2)}</Table.Td>
+                    <Table.Td ta="right">{formatCurrency(t.cashCollected)}</Table.Td>
+                    <Table.Td ta="right">{formatCurrency(t.loanDeduction)}</Table.Td>
+                    <Table.Td ta="right">{formatCurrency(t.companyFee)}</Table.Td>
+                    <Table.Td ta="right" className="text-emerald-600 dark:text-emerald-400 font-bold">
                       {formatCurrency(t.driverBalance)}
-                    </td>
-                    <td className="px-3.5 py-3" />
-                  </tr>
+                    </Table.Td>
+                    <Table.Td />
+                  </Table.Tr>
                 )
               }
             />
@@ -538,6 +554,6 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
           setPayslipLoading(false);
         }}
       />
-    </div>
+    </Stack>
   );
 }

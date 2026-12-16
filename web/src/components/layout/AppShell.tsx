@@ -1,5 +1,21 @@
 import React, { useEffect, useState } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { NavLink as RouterNavLink, useLocation } from "react-router-dom";
+import {
+  ActionIcon,
+  Alert,
+  AppShell as MantineAppShell,
+  Burger,
+  Button,
+  Divider,
+  Drawer,
+  Group,
+  Kbd,
+  NavLink as MantineNavLink,
+  SegmentedControl,
+  Stack,
+  Text,
+  Tooltip
+} from "@mantine/core";
 import {
   Activity,
   AlertCircle,
@@ -10,13 +26,11 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
-  Menu,
   Monitor,
   Moon,
   RefreshCw,
   Search,
-  Sun,
-  X
+  Sun
 } from "lucide-react";
 import type { PortalRole } from "@shared/types/api";
 import { PORTAL_ENV } from "../../config/env";
@@ -42,12 +56,6 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/dispatch", label: "Dispatch", shortLabel: "Dispatch", icon: <Coins className="h-4 w-4" />, roles: ["owner", "admin", "ops", "dispatcher"] },
   { to: "/my-payslips", label: "My Payslips", shortLabel: "Payslips", icon: <FileText className="h-4 w-4" />, roles: ["driver"] },
   { to: "/system", label: "System Health", shortLabel: "System", icon: <Activity className="h-4 w-4" />, roles: ["owner", "admin"] }
-];
-
-const THEME_OPTIONS: { id: ThemePreference; label: string; icon: React.ReactNode }[] = [
-  { id: "system", label: "System", icon: <Monitor className="h-3.5 w-3.5" /> },
-  { id: "light", label: "Light", icon: <Sun className="h-3.5 w-3.5" /> },
-  { id: "dark", label: "Dark", icon: <Moon className="h-3.5 w-3.5" /> }
 ];
 
 function formatRelativeSynced(iso: string | null | undefined, nowMs: number): string {
@@ -113,239 +121,290 @@ export function AppShell({
 
   const syncedRelativeLabel = formatRelativeSynced(lastSyncedAt, nowMs);
   const syncedTooltip = lastSyncedAt ? `Last synced: ${new Date(lastSyncedAt).toLocaleString()}` : "Sync sheets";
-
   const visibleNav = NAV_ITEMS.filter((item) => hasRole(item.roles));
 
-  const renderSidebarContent = (onNavigate?: () => void) => (
-    <div className="flex h-full flex-col justify-between p-4">
-      <div className="space-y-6">
-        <div className="px-1 pt-1 space-y-1.5">
+  const renderSidebarBody = (onNavigate?: () => void) => (
+    <Stack h="100%" justify="space-between" gap="md">
+      <Stack gap="lg">
+        <div className="px-1 pt-0.5 space-y-1">
           <AyoahLogo compact />
-          <div className="px-1 text-[11px] font-medium tracking-wide text-[var(--ink-muted)]">
+          <Text size="11px" fw={500} c="dimmed" px={2}>
             Balance Portal · Internal Ops
-          </div>
+          </Text>
         </div>
 
-        <nav aria-label="Primary Navigation" className="space-y-1">
-          {visibleNav.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.to === "/"}
-              onClick={onNavigate}
-              className={({ isActive }) =>
-                `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors min-h-[44px] ${
-                  isActive
-                    ? "bg-[#D4AF37]/15 text-[#856814] dark:text-[#F0DC82] border border-[#D4AF37]/45"
-                    : "text-[var(--ink-secondary)] hover:bg-[#D4AF37]/[0.07] hover:text-[var(--ink-primary)] border border-transparent"
-                }`
-              }
-            >
-              {item.icon}
-              <span>{item.label}</span>
-            </NavLink>
-          ))}
-        </nav>
-      </div>
-
-      <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
-        <div className="flex items-center justify-between gap-2 px-1">
-          <div className="min-w-0">
-            <div className="truncate text-xs font-semibold text-[var(--ink-primary)]">{user?.displayName}</div>
-            <div className="truncate text-[11px] text-[var(--ink-muted)] uppercase">{user?.role}</div>
-          </div>
-          <div className="flex items-center gap-1.5">
-            {PORTAL_ENV.environmentMode === "production" && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileOpen(false);
-                  setPasswordModalOpen(true);
+        <nav aria-label="Primary Navigation" className="space-y-0.5">
+          {visibleNav.map((item) => {
+            const active = item.to === "/" ? location.pathname === "/" : location.pathname.startsWith(item.to);
+            return (
+              <MantineNavLink
+                key={item.to}
+                component={RouterNavLink}
+                to={item.to}
+                end={item.to === "/"}
+                label={item.label}
+                leftSection={item.icon}
+                active={active}
+                color="ayoahGold"
+                variant="light"
+                onClick={onNavigate}
+                styles={{
+                  root: {
+                    borderRadius: "var(--mantine-radius-sm)",
+                    padding: "7px 10px",
+                    fontWeight: active ? 600 : 500,
+                    fontSize: "0.8125rem",
+                    borderLeft: active ? "2px solid #D4AF37" : "2px solid transparent"
+                  }
                 }}
-                title="Change password"
-                aria-label="Change password"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-[#D4AF37]/50 hover:text-[#856814] dark:hover:text-[#F0DC82]"
-              >
-                <KeyRound className="h-4 w-4" />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={logout}
-              title="Sign out"
-              aria-label="Sign out"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-rose-500/40 hover:text-rose-500"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
+              />
+            );
+          })}
+        </nav>
+      </Stack>
+
+      <Stack gap="xs">
+        <Divider color="var(--border-subtle)" />
+        <Group justify="space-between" align="center" gap="xs" wrap="nowrap" px={4}>
+          <div className="min-w-0">
+            <Text size="xs" fw={600} c="var(--ink-primary)" truncate>
+              {user?.displayName}
+            </Text>
+            <Text size="10px" fw={600} tt="uppercase" c="dimmed" truncate>
+              {user?.role}
+            </Text>
           </div>
-        </div>
-      </div>
-    </div>
+          <Group gap={4} wrap="nowrap">
+            {PORTAL_ENV.environmentMode === "production" && (
+              <Tooltip label="Change password">
+                <ActionIcon
+                  type="button"
+                  size="sm"
+                  variant="default"
+                  aria-label="Change password"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    setPasswordModalOpen(true);
+                  }}
+                >
+                  <KeyRound className="h-3.5 w-3.5" />
+                </ActionIcon>
+              </Tooltip>
+            )}
+            <Tooltip label="Sign out">
+              <ActionIcon
+                type="button"
+                size="sm"
+                variant="default"
+                aria-label="Sign out"
+                onClick={logout}
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </ActionIcon>
+            </Tooltip>
+          </Group>
+        </Group>
+      </Stack>
+    </Stack>
   );
 
   return (
-    <div className="min-h-screen flex portal-ambient-stage">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 border-r border-[var(--border-subtle)] bg-[var(--surface-header)]/95 backdrop-blur-md sticky top-0 h-screen">
-        {renderSidebarContent()}
-      </aside>
-
-      {/* Mobile Drawer */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs" onClick={() => setMobileOpen(false)} />
-          <aside className="relative z-10 w-72 max-w-[85vw] h-full bg-[var(--surface-header)] border-r border-[var(--border-subtle)]">
-            <button
-              type="button"
-              aria-label="Close navigation menu"
-              onClick={() => setMobileOpen(false)}
-              className="absolute right-3 top-3 inline-flex h-10 w-10 items-center justify-center rounded-lg text-[var(--ink-secondary)]"
-            >
-              <X className="h-5 w-5" />
-            </button>
-            {renderSidebarContent(() => setMobileOpen(false))}
-          </aside>
-        </div>
-      )}
-
-      {/* Main Content */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--surface-header)]/92 backdrop-blur-md px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
+    <MantineAppShell
+      header={{ height: 50 }}
+      navbar={{ width: 228, breakpoint: "lg", collapsed: { mobile: true } }}
+      padding={0}
+      styles={{
+        root: { backgroundColor: "var(--bg-canvas)" },
+        header: {
+          backgroundColor: "var(--surface-header)",
+          borderColor: "var(--border-subtle)"
+        },
+        navbar: {
+          backgroundColor: "var(--surface-header)",
+          borderColor: "var(--border-subtle)"
+        },
+        main: {
+          backgroundColor: "var(--bg-canvas)",
+          minHeight: "100vh"
+        }
+      }}
+    >
+      <MantineAppShell.Header px="md">
+        <Group h="100%" justify="space-between" wrap="nowrap" gap="sm">
+          <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
+            <Burger
+              opened={mobileOpen}
+              onClick={() => setMobileOpen((v) => !v)}
+              hiddenFrom="lg"
+              size="sm"
               aria-label="Open navigation menu"
-              onClick={() => setMobileOpen(true)}
-              className="lg:hidden inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--ink-primary)]"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
-
-            <span className="hidden lg:inline text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)] truncate">
+            />
+            <Text size="xs" fw={600} tt="uppercase" c="dimmed" visibleFrom="lg" style={{ letterSpacing: "0.06em" }} truncate>
               {currentSectionLabel}
-            </span>
+            </Text>
 
             {canSearch && (
-              <button
+              <Button
                 type="button"
-                onClick={() => setPaletteOpen(true)}
+                variant="default"
+                size="xs"
                 aria-label="Quick search"
-                className="inline-flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] hover:border-[#D4AF37]/60 px-2.5 sm:px-3 py-1.5 text-xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)] min-h-[36px] transition-colors"
+                onClick={() => setPaletteOpen(true)}
+                leftSection={<Search className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />}
+                rightSection={
+                  <span className="hidden md:inline-flex items-center gap-0.5 ml-1">
+                    <Kbd size="xs">Ctrl</Kbd>
+                    <Kbd size="xs">K</Kbd>
+                  </span>
+                }
+                styles={{
+                  root: {
+                    backgroundColor: "var(--surface-inset)",
+                    borderColor: "var(--border-subtle)",
+                    color: "var(--ink-muted)",
+                    fontWeight: 500
+                  }
+                }}
               >
-                <Search className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />
                 <span className="hidden sm:inline">Search drivers, weeks...</span>
-                <kbd className="hidden md:inline-flex items-center rounded border border-[var(--border-subtle)] bg-[var(--surface-card)] px-1.5 py-0.5 text-[10px] font-mono text-[var(--ink-muted)]">
-                  Ctrl K
-                </kbd>
-              </button>
+                <span className="sm:hidden">Search</span>
+              </Button>
             )}
-          </div>
+          </Group>
 
-          <div className="flex items-center gap-2">
+          <Group gap="xs" wrap="nowrap">
             {syncedRelativeLabel && (
-              <span
-                title={syncedTooltip}
-                className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--ink-muted)] tabular-nums"
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                {syncedRelativeLabel}
-              </span>
+              <Tooltip label={syncedTooltip}>
+                <div className="hidden md:inline-flex items-center gap-1.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2 py-1 text-[11px] font-medium text-[var(--ink-muted)] tabular-nums">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  {syncedRelativeLabel}
+                </div>
+              </Tooltip>
             )}
+
             {onForceRefresh && (
-              <button
-                type="button"
-                onClick={onForceRefresh}
-                disabled={isRefreshing}
-                title={syncedTooltip}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#D4AF37]/60 disabled:opacity-60 min-h-[38px]"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37] ${isRefreshing ? "animate-spin" : ""}`} />
-                <span className={isRefreshing ? "inline" : "hidden sm:inline"}>{isRefreshing ? "Syncing..." : "Refresh"}</span>
-              </button>
+              <Tooltip label={syncedTooltip}>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="default"
+                  onClick={onForceRefresh}
+                  disabled={isRefreshing}
+                  leftSection={
+                    <RefreshCw className={`h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37] ${isRefreshing ? "animate-spin" : ""}`} />
+                  }
+                >
+                  <span className={isRefreshing ? "inline" : "hidden sm:inline"}>
+                    {isRefreshing ? "Syncing..." : "Refresh"}
+                  </span>
+                </Button>
+              </Tooltip>
             )}
 
-            {/* 3-State Theme Selector: System / Light / Dark */}
-            <div
-              role="group"
+            <SegmentedControl
+              size="xs"
               aria-label="Theme preference"
-              className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-0.5"
-            >
-              {THEME_OPTIONS.map((opt) => {
-                const active = preference === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setPreference(opt.id)}
-                    title={`Theme: ${opt.label}`}
-                    aria-pressed={active}
-                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold transition-colors min-h-[32px] ${
-                      active
-                        ? "bg-[#D4AF37] text-[#2C333B] shadow-xs"
-                        : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                    }`}
-                  >
-                    {opt.icon}
-                    <span className="hidden md:inline">{opt.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </header>
+              value={preference}
+              onChange={(val) => setPreference(val as ThemePreference)}
+              data={[
+                {
+                  value: "system",
+                  label: (
+                    <span className="inline-flex items-center gap-1">
+                      <Monitor className="h-3.5 w-3.5" />
+                      <span className="hidden md:inline">System</span>
+                    </span>
+                  )
+                },
+                {
+                  value: "light",
+                  label: (
+                    <span className="inline-flex items-center gap-1">
+                      <Sun className="h-3.5 w-3.5" />
+                      <span className="hidden md:inline">Light</span>
+                    </span>
+                  )
+                },
+                {
+                  value: "dark",
+                  label: (
+                    <span className="inline-flex items-center gap-1">
+                      <Moon className="h-3.5 w-3.5" />
+                      <span className="hidden md:inline">Dark</span>
+                    </span>
+                  )
+                }
+              ]}
+            />
+          </Group>
+        </Group>
+      </MantineAppShell.Header>
 
-        <main className="flex-1 px-4 sm:px-6 pt-5 sm:pt-6 pb-28 lg:pb-8 max-w-[1440px] w-full mx-auto">
+      <MantineAppShell.Navbar p="sm">
+        {renderSidebarBody()}
+      </MantineAppShell.Navbar>
+
+      <Drawer
+        opened={mobileOpen}
+        onClose={() => setMobileOpen(false)}
+        position="left"
+        size={260}
+        hiddenFrom="lg"
+        closeButtonProps={{ "aria-label": "Close navigation menu" }}
+        styles={{
+          content: { backgroundColor: "var(--surface-header)" },
+          header: { backgroundColor: "var(--surface-header)" }
+        }}
+      >
+        {renderSidebarBody(() => setMobileOpen(false))}
+      </Drawer>
+
+      <MantineAppShell.Main>
+        <div className="px-4 sm:px-6 pt-5 sm:pt-6 pb-28 lg:pb-8 max-w-[1440px] w-full mx-auto">
           {syncError && (
-            <div
+            <Alert
+              color="red"
+              variant="light"
+              radius="md"
+              mb="md"
+              withCloseButton={Boolean(onDismissSyncError)}
+              onClose={onDismissSyncError}
+              closeButtonLabel="Dismiss sync error"
+              icon={<AlertCircle className="h-4 w-4" />}
               role="alert"
-              className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 flex items-center justify-between gap-3 text-xs font-medium text-rose-700 dark:text-rose-200"
             >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <AlertCircle className="h-4 w-4 text-rose-500 shrink-0" />
-                <span className="truncate sm:whitespace-normal">{syncError}</span>
-              </div>
-              {onDismissSyncError && (
-                <button
-                  type="button"
-                  onClick={onDismissSyncError}
-                  aria-label="Dismiss sync error"
-                  className="rounded-lg border border-rose-500/30 px-2.5 py-1 text-[11px] font-semibold hover:bg-rose-500/15 shrink-0"
-                >
-                  Dismiss
-                </button>
-              )}
-            </div>
+              <Text size="xs">{syncError}</Text>
+            </Alert>
           )}
           {children}
-        </main>
-      </div>
+        </div>
+      </MantineAppShell.Main>
 
       {/* Mobile Bottom Nav */}
       <nav
         aria-label="Mobile Navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--surface-header)]/95 backdrop-blur-md px-1 py-1 flex items-center justify-around"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--surface-header)] px-1 py-1 flex items-center justify-around"
       >
         {visibleNav.slice(0, 5).map((item) => (
-          <NavLink
+          <RouterNavLink
             key={item.to}
             to={item.to}
             end={item.to === "/"}
             className={({ isActive }) =>
-              `flex flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 text-[11px] font-medium min-h-[44px] min-w-[54px] ${
+              `flex flex-col items-center justify-center gap-0.5 rounded-md px-2 py-1.5 text-[11px] font-medium min-h-[44px] min-w-[54px] ${
                 isActive ? "text-[#856814] dark:text-[#F0DC82] font-semibold" : "text-[var(--ink-muted)]"
               }`
             }
           >
             {item.icon}
             <span>{item.shortLabel}</span>
-          </NavLink>
+          </RouterNavLink>
         ))}
       </nav>
 
       <ChangePasswordModal open={passwordModalOpen} onClose={() => setPasswordModalOpen(false)} />
       {canSearch && <CommandPaletteModal open={paletteOpen} onClose={() => setPaletteOpen(false)} />}
       {canSearch && <DriverProfileDrawer />}
-    </div>
+    </MantineAppShell>
   );
 }

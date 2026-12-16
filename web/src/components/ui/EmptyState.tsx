@@ -1,4 +1,5 @@
 import React from "react";
+import { Paper, Stack, Text } from "@mantine/core";
 import { Inbox } from "lucide-react";
 
 export function EmptyState({
@@ -11,13 +12,27 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="portal-card p-10 text-center flex flex-col items-center justify-center gap-3">
-      <div className="h-12 w-12 rounded-xl portal-inset flex items-center justify-center text-[var(--ink-muted)]">
-        <Inbox className="h-6 w-6" />
-      </div>
-      <h3 className="text-base font-semibold text-[var(--ink-primary)]">{title}</h3>
-      <p className="text-sm text-[var(--ink-muted)] max-w-md">{description}</p>
-      {action && <div className="mt-2">{action}</div>}
-    </div>
+    <Paper
+      withBorder
+      radius="md"
+      p="xl"
+      style={{
+        backgroundColor: "var(--surface-card)",
+        borderColor: "var(--border-subtle)"
+      }}
+    >
+      <Stack align="center" justify="center" gap="xs" ta="center">
+        <div className="h-10 w-10 rounded-md portal-inset flex items-center justify-center text-[var(--ink-muted)]">
+          <Inbox className="h-5 w-5" />
+        </div>
+        <Text size="sm" fw={600} c="var(--ink-primary)">
+          {title}
+        </Text>
+        <Text size="xs" c="dimmed" maw={420}>
+          {description}
+        </Text>
+        {action && <div className="mt-2">{action}</div>}
+      </Stack>
+    </Paper>
   );
 }

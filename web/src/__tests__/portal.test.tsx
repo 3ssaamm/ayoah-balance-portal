@@ -1,9 +1,11 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { MantineProvider } from "@mantine/core";
 import type { FleetOverviewResponse, LoansAndPromosResponse, WeeklyPayrollResponse } from "@shared/types/api";
 import { handleMockRequest } from "../api/mockProvider";
 import { invalidatePortalCache } from "../api/client";
 import { resolveTheme } from "../context/ThemeContext";
+import { ayoahMantineTheme } from "../theme/mantineTheme";
 import { DataTable } from "../components/ui/DataTable";
 import App from "../App";
 
@@ -46,15 +48,17 @@ describe("ThemeContext & DataTable", () => {
       { name: "Alpha", val: 50 }
     ];
     render(
-      <DataTable
-        rows={sample}
-        rowKey={(r) => r.name}
-        searchFilter={(r, q) => r.name.toLowerCase().includes(q)}
-        columns={[
-          { key: "name", header: "Name", sortValue: (r) => r.name, render: (r) => r.name },
-          { key: "val", header: "Value", sortValue: (r) => r.val, render: (r) => r.val }
-        ]}
-      />
+      <MantineProvider theme={ayoahMantineTheme}>
+        <DataTable
+          rows={sample}
+          rowKey={(r) => r.name}
+          searchFilter={(r, q) => r.name.toLowerCase().includes(q)}
+          columns={[
+            { key: "name", header: "Name", sortValue: (r) => r.name, render: (r) => r.name },
+            { key: "val", header: "Value", sortValue: (r) => r.val, render: (r) => r.val }
+          ]}
+        />
+      </MantineProvider>
     );
 
     const input = screen.getByPlaceholderText("Search...");

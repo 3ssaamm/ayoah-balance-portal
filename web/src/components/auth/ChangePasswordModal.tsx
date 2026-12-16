@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { CheckCircle2, KeyRound, X } from "lucide-react";
+import { Alert, Button, Group, Modal, PasswordInput, Stack, Text } from "@mantine/core";
+import { CheckCircle2, KeyRound } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 
 interface ChangePasswordModalProps {
@@ -7,9 +8,6 @@ interface ChangePasswordModalProps {
   onClose: () => void;
 }
 
-/**
- * Self-service password rotation modal for Production portal users.
- */
 export function ChangePasswordModal({ open, onClose }: ChangePasswordModalProps) {
   const { user, changePassword } = useAuth();
   const [currentPassword, setCurrentPassword] = useState("");
@@ -29,8 +27,6 @@ export function ChangePasswordModal({ open, onClose }: ChangePasswordModalProps)
       setSubmitting(false);
     }
   }, [open]);
-
-  if (!open) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,127 +65,89 @@ export function ChangePasswordModal({ open, onClose }: ChangePasswordModalProps)
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="change-password-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs"
-      onClick={onClose}
-    >
-      <div
-        className="portal-card w-full max-w-md p-6 space-y-5 relative"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <button
-          type="button"
-          aria-label="Close password modal"
-          onClick={onClose}
-          className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-        >
-          <X className="h-4 w-4" />
-        </button>
-
-        <div className="space-y-1 pr-8">
-          <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#856814] dark:text-[#D4AF37]">
+    <Modal
+      opened={open}
+      onClose={onClose}
+      centered
+      size="md"
+      closeButtonProps={{ "aria-label": "Close password modal" }}
+      title={
+        <div>
+          <Group gap={6} c="#D4AF37">
             <KeyRound className="h-3.5 w-3.5" />
-            Account Security
-          </div>
-          <h2 id="change-password-title" className="text-lg font-bold text-[var(--ink-primary)]">
+            <Text size="10px" fw={600} tt="uppercase" style={{ letterSpacing: "0.06em" }}>
+              Account Security
+            </Text>
+          </Group>
+          <Text size="md" fw={700} c="var(--ink-primary)">
             Update Portal Password
-          </h2>
-          <p className="text-xs text-[var(--ink-muted)]">
-            Signed in as <span className="font-medium text-[var(--ink-primary)]">{user?.email}</span>
-          </p>
+          </Text>
         </div>
+      }
+      styles={{
+        content: { backgroundColor: "var(--surface-card)" },
+        header: { backgroundColor: "var(--surface-card)", borderBottom: "1px solid var(--border-subtle)" }
+      }}
+    >
+      <Stack gap="md" pt="xs">
+        <Text size="xs" c="dimmed">
+          Signed in as <strong className="text-[var(--ink-primary)]">{user?.email}</strong>
+        </Text>
 
         {errorMsg && (
-          <div
-            role="alert"
-            className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs font-medium text-rose-700 dark:text-rose-300"
-          >
-            {errorMsg}
-          </div>
+          <Alert color="red" variant="light" radius="sm" role="alert">
+            <Text size="xs">{errorMsg}</Text>
+          </Alert>
         )}
 
         {successMsg && (
-          <div
-            role="status"
-            className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-start gap-2"
-          >
-            <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
-            <span>{successMsg}</span>
-          </div>
+          <Alert color="teal" variant="light" radius="sm" icon={<CheckCircle2 className="h-4 w-4" />} role="status">
+            <Text size="xs">{successMsg}</Text>
+          </Alert>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-1.5">
-            <label htmlFor="cp-current" className="block text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-              Current Password
-            </label>
-            <input
+        <form onSubmit={handleSubmit}>
+          <Stack gap="sm">
+            <PasswordInput
               id="cp-current"
-              type="password"
+              label="Current Password"
               required
               autoComplete="current-password"
               value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
+              onChange={(e) => setCurrentPassword(e.currentTarget.value)}
               placeholder="••••••••••••"
-              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 py-2.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[#D4AF37] min-h-[44px]"
             />
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="cp-new" className="block text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-              New Password (min 10 chars)
-            </label>
-            <input
+            <PasswordInput
               id="cp-new"
-              type="password"
+              label="New Password (min 10 chars)"
               required
               minLength={10}
               autoComplete="new-password"
               value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
+              onChange={(e) => setNewPassword(e.currentTarget.value)}
               placeholder="At least 10 characters"
-              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 py-2.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[#D4AF37] min-h-[44px]"
             />
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="cp-confirm" className="block text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-              Confirm New Password
-            </label>
-            <input
+            <PasswordInput
               id="cp-confirm"
-              type="password"
+              label="Confirm New Password"
               required
               minLength={10}
               autoComplete="new-password"
               value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
+              onChange={(e) => setConfirmPassword(e.currentTarget.value)}
               placeholder="Re-enter new password"
-              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 py-2.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[#D4AF37] min-h-[44px]"
             />
-          </div>
-
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl border border-[var(--border-subtle)] px-4 py-2.5 text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] min-h-[40px]"
-            >
-              {successMsg ? "Done" : "Cancel"}
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="rounded-xl bg-[#D4AF37] hover:bg-[#E5C558] text-[#2C333B] font-semibold text-xs px-5 py-2.5 transition-colors disabled:opacity-60 min-h-[40px]"
-            >
-              {submitting ? "Updating..." : "Update Password"}
-            </button>
-          </div>
+            <Group justify="flex-end" pt="xs">
+              <Button type="button" variant="default" size="xs" onClick={onClose}>
+                {successMsg ? "Done" : "Cancel"}
+              </Button>
+              <Button type="submit" size="xs" color="ayoahGold" c="#171C24" loading={submitting}>
+                Update Password
+              </Button>
+            </Group>
+          </Stack>
         </form>
-      </div>
-    </div>
+      </Stack>
+    </Modal>
   );
 }
