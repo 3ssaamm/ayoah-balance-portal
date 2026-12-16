@@ -13,17 +13,17 @@ const ayoahGold: MantineColorsTuple = [
   "#473607"
 ];
 
-const obsidianDark: MantineColorsTuple = [
-  "#F3F4F6",
-  "#C9CFD8",
-  "#8B94A3",
-  "#646E7D",
-  "#2B333E",
-  "#212832",
-  "#171C24",
-  "#13171D",
-  "#0E1116",
-  "#090B0E"
+const linearDark: MantineColorsTuple = [
+  "#F7F8F8",
+  "#D0D6E0",
+  "#8A8F98",
+  "#5E626A",
+  "#282A30",
+  "#1E2025",
+  "#151619",
+  "#0F1011",
+  "#08090A",
+  "#050506"
 ];
 
 export const ayoahMantineTheme = createTheme({
@@ -35,21 +35,21 @@ export const ayoahMantineTheme = createTheme({
   fontFamilyMonospace: '"JetBrains Mono", ui-monospace, SFMono-Regular, monospace',
   headings: {
     fontFamily: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-    fontWeight: "600"
+    fontWeight: "500"
   },
   colors: {
     ayoahGold,
-    dark: obsidianDark
+    dark: linearDark
   },
   components: {
     Paper: {
       defaultProps: {
-        radius: "md"
+        radius: "sm"
       }
     },
     Card: {
       defaultProps: {
-        radius: "md"
+        radius: "sm"
       }
     },
     Button: {

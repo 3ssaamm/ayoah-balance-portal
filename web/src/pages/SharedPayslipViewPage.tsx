@@ -50,7 +50,7 @@ export function SharedPayslipViewPage() {
   }, [shareToken]);
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] py-6 px-3 sm:px-6">
+    <div className="min-h-screen bg-[var(--bg-chrome)] py-6 px-3 sm:px-6">
       <Stack maw={768} mx="auto" gap="md">
         <Group justify="space-between" gap="sm" wrap="wrap" className="no-print">
           <StatusBadge tone="emerald">
@@ -65,7 +65,7 @@ export function SharedPayslipViewPage() {
               type="button"
               size="xs"
               color="ayoahGold"
-              c="#171C24"
+              c="#0F1011"
               onClick={() => window.print()}
               leftSection={<Printer className="h-3.5 w-3.5" />}
             >
@@ -78,7 +78,7 @@ export function SharedPayslipViewPage() {
           withBorder
           radius="md"
           style={{
-            backgroundColor: "var(--surface-card)",
+            backgroundColor: "var(--bg-canvas)",
             borderColor: "var(--border-subtle)",
             overflow: "hidden"
           }}
@@ -89,7 +89,7 @@ export function SharedPayslipViewPage() {
             </div>
           ) : error || !payslip ? (
             <Stack align="center" gap="xs" p="xl" ta="center">
-              <h1 className="text-lg font-bold text-[var(--ink-primary)]">Statement Unavailable</h1>
+              <h1 className="text-lg font-semibold text-[var(--ink-primary)]">Statement Unavailable</h1>
               <Text size="sm" c="dimmed">
                 {error || "This signed driver statement link is invalid or has expired. Ask Ops for a fresh link."}
               </Text>

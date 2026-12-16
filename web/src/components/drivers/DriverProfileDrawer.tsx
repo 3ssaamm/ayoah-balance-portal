@@ -255,11 +255,23 @@ export function DriverProfileDrawer() {
                 {data.monthlyHistory.length > 0 && (
                   <Paper withBorder radius="md" p="sm" style={{ backgroundColor: "var(--surface-inset)", borderColor: "var(--border-subtle)" }}>
                     <Stack gap="xs">
-                      <Group gap={6}>
-                        <Car className="h-3.5 w-3.5 text-[#D4AF37]" />
-                        <Text size="xs" fw={600} tt="uppercase" c="dimmed">
-                          Monthly Earnings Trend
-                        </Text>
+                      <Group justify="space-between" gap="xs">
+                        <Group gap={6}>
+                          <Car className="h-3.5 w-3.5 text-[#D4AF37]" />
+                          <Text size="xs" fw={600} tt="uppercase" c="dimmed">
+                            Monthly Earnings Trend
+                          </Text>
+                        </Group>
+                        <Group gap="xs" fz={11} c="dimmed">
+                          <span className="inline-flex items-center gap-1">
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#D4AF37]" />
+                            Gross
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                            Balance
+                          </span>
+                        </Group>
                       </Group>
                       <div className="h-44 w-full">
                         <ResponsiveContainer width="100%" height="100%" minWidth={0}>

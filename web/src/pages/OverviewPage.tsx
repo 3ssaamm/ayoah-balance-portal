@@ -2,26 +2,24 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Area,
   AreaChart,
-  Bar,
-  BarChart,
   CartesianGrid,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis
 } from "recharts";
-import { Button, Divider, Group, Paper, SegmentedControl, Stack, Table, Text } from "@mantine/core";
-import { ArrowRight, Clock, Trophy } from "lucide-react";
+import { SegmentedControl, Table, Text } from "@mantine/core";
+import { ArrowRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import type { FleetOverviewResponse, OverviewPeriod, RollupPoint } from "@shared/types/api";
 import { callPortalApi, getCachedPortalData } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useDriverDrawer } from "../context/DriverDrawerContext";
 import { useTheme } from "../context/ThemeContext";
+import { PageHeader } from "../components/layout/PageHeader";
 import { MetricStrip } from "../components/ui/MetricStrip";
 import { PageSkeleton } from "../components/ui/Skeleton";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
-import { StatusBadge } from "../components/ui/StatusBadge";
 import { formatCurrency, formatIsoShort, formatNumber, formatWeekDisplayLabel } from "../utils/format";
 
 type SeriesGrain = "daily" | "monthly" | "yearly";
@@ -81,132 +79,109 @@ export function OverviewPage({ refreshKey }: { refreshKey: number }) {
   const activeSeries: RollupPoint[] =
     grain === "daily" ? dailySeries.slice(-30) : grain === "yearly" ? yearlySeries : monthlySeries;
 
-  const gridStroke = resolved === "dark" ? "rgba(255,255,255,0.06)" : "rgba(15,18,22,0.07)";
-  const tickColor = resolved === "dark" ? "#8B94A3" : "#5A6577";
-  const tooltipBg = resolved === "dark" ? "#171C24" : "#FFFFFF";
-  const tooltipBorder = resolved === "dark" ? "rgba(255,255,255,0.12)" : "rgba(15,18,22,0.12)";
+  const gridStroke = resolved === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.06)";
+  const tickColor = resolved === "dark" ? "#8A8F98" : "#6B7280";
+  const tooltipBg = resolved === "dark" ? "#131417" : "#FFFFFF";
+  const tooltipBorder = resolved === "dark" ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.10)";
+  const cursorStroke = resolved === "dark" ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.18)";
 
   const canOpenPayroll = hasRole(["owner", "admin", "ops"]);
 
-  const snapshotBody = (
-    <Stack h="100%" justify="space-between" gap="md">
-      <div>
-        <Group justify="space-between" align="center" gap="xs" mb={4}>
-          <Text size="11px" fw={600} tt="uppercase" c="#D4AF37" style={{ letterSpacing: "0.06em" }}>
-            Latest Weekly Payroll
-          </Text>
-          <Clock className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
-        </Group>
-        <Text size="md" fw={700} c="var(--ink-primary)">
+  const snapshotContent = (
+    <div className="h-full flex flex-col justify-between px-5 sm:px-6 py-4 gap-4">
+      <div className="space-y-0.5">
+        <div className="text-[11px] font-medium text-[var(--ink-muted)]">
+          Latest Weekly Payroll
+        </div>
+        <div className="text-sm font-semibold text-[var(--ink-primary)]">
           {activeWeekSnapshot ? formatWeekDisplayLabel(activeWeekSnapshot) : "No Weekly Sheet Indexed"}
-        </Text>
+        </div>
       </div>
 
       {activeWeekSnapshot ? (
-        <Stack gap="sm">
-          <Paper
-            withBorder
-            radius="sm"
-            p="sm"
-            style={{ backgroundColor: "var(--surface-inset)", borderColor: "var(--border-subtle)" }}
-          >
-            <Stack gap={6} fz="xs">
-              <Group justify="space-between">
-                <Text c="dimmed" size="xs">Active Drivers</Text>
-                <span className="font-mono font-semibold tabular-nums">{activeWeekSnapshot.driverCount}</span>
-              </Group>
-              <Group justify="space-between">
-                <Text c="dimmed" size="xs">Weekly Gross Fare</Text>
-                <span className="font-mono font-semibold tabular-nums">{formatCurrency(activeWeekSnapshot.totalGrossFare)}</span>
-              </Group>
-              <Group justify="space-between">
-                <Text c="dimmed" size="xs">Company Fee</Text>
-                <span className="font-mono font-semibold tabular-nums text-[#856814] dark:text-[#F0DC82]">
-                  {formatCurrency(activeWeekSnapshot.totalCompanyFee)}
-                </span>
-              </Group>
-              <Group justify="space-between">
-                <Text c="dimmed" size="xs">Loan Repayments</Text>
-                <span className="font-mono font-semibold tabular-nums">{formatCurrency(activeWeekSnapshot.totalLoanDeductions)}</span>
-              </Group>
-              <Group justify="space-between">
-                <Text c="dimmed" size="xs">Advances + 3% Fees</Text>
-                <span className="font-mono font-semibold tabular-nums">{formatCurrency(activeWeekSnapshot.totalAdvances)}</span>
-              </Group>
-            </Stack>
-          </Paper>
+        <div className="space-y-2.5 text-xs">
+          <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+            <div className="flex justify-between py-1.5">
+              <span className="text-[var(--ink-muted)]">Active Drivers</span>
+              <span className="num font-medium text-[var(--ink-primary)]">{activeWeekSnapshot.driverCount}</span>
+            </div>
+            <div className="flex justify-between py-1.5">
+              <span className="text-[var(--ink-muted)]">Weekly Gross Fare</span>
+              <span className="num font-medium text-[var(--ink-primary)]">{formatCurrency(activeWeekSnapshot.totalGrossFare)}</span>
+            </div>
+            <div className="flex justify-between py-1.5">
+              <span className="text-[var(--ink-muted)]">Company Fee</span>
+              <span className="num font-medium text-[var(--ink-primary)]">{formatCurrency(activeWeekSnapshot.totalCompanyFee)}</span>
+            </div>
+            <div className="flex justify-between py-1.5">
+              <span className="text-[var(--ink-muted)]">Loan Repayments</span>
+              <span className="num font-medium text-[var(--ink-primary)]">{formatCurrency(activeWeekSnapshot.totalLoanDeductions)}</span>
+            </div>
+            <div className="flex justify-between py-1.5">
+              <span className="text-[var(--ink-muted)]">Advances + 3% Fees</span>
+              <span className="num font-medium text-[var(--ink-primary)]">{formatCurrency(activeWeekSnapshot.totalAdvances)}</span>
+            </div>
+          </div>
 
-          <Divider color="var(--border-subtle)" />
-
-          <Group justify="space-between" align="center" gap="xs">
-            <Text size="xs" fw={600} tt="uppercase" c="#D4AF37" style={{ letterSpacing: "0.05em" }}>
-              Total Driver Payout
-            </Text>
-            <span className="font-mono text-lg font-bold tabular-nums text-[#856814] dark:text-[#F0DC82]">
+          <div className="flex items-baseline justify-between pt-0.5">
+            <span className="text-xs font-medium text-[var(--ink-muted)]">Total Driver Payout</span>
+            <span className="num text-base font-semibold text-[#856814] dark:text-[#E5C558]">
               {formatCurrency(activeWeekSnapshot.totalDriverBalance)}
             </span>
-          </Group>
+          </div>
 
           {canOpenPayroll && (
-            <Group justify="flex-end" gap={4} c="#D4AF37">
-              <Text size="xs" fw={600}>
-                View Weekly Payroll
-              </Text>
+            <div className="flex items-center justify-end gap-1 text-xs font-medium text-[var(--ink-secondary)]">
+              <span>View Weekly Payroll</span>
               <ArrowRight className="h-3.5 w-3.5" />
-            </Group>
+            </div>
           )}
-        </Stack>
+        </div>
       ) : (
         <Text size="xs" c="dimmed">
           Run DriveIndex sync in System Health to load weekly payrolls.
         </Text>
       )}
-    </Stack>
+    </div>
   );
 
   return (
-    <Stack gap="lg">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--ink-primary)]">
-            Fleet Executive Overview
-          </h1>
-          <Text size="xs" c="dimmed" mt={2}>
-            {data.periodLabel ? `${data.periodLabel} · ` : ""}
-            {freshness.monthsIndexed} monthly Daily Balance sheets · Latest data {formatIsoShort(freshness.latestDailyDate)}
-          </Text>
-        </div>
+    <div className="flex flex-col">
+      <PageHeader
+        title="Fleet Executive Overview"
+        subtitle={`${data.periodLabel ? `${data.periodLabel} · ` : ""}${freshness.monthsIndexed} months · Latest ${formatIsoShort(freshness.latestDailyDate)}`}
+        actions={
+          <div
+            role="group"
+            aria-label="Overview Time Period"
+            className="inline-flex flex-wrap items-center rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] p-0.5 gap-0.5"
+          >
+            {PERIOD_OPTIONS.map((opt) => {
+              const active = period === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setPeriod(opt.id)}
+                  className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+                    active
+                      ? "bg-[var(--surface-hover)] text-[var(--ink-primary)] border-b border-[#D4AF37]"
+                      : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        }
+      />
 
-        <div role="group" aria-label="Overview Time Period" className="flex flex-wrap items-center gap-1 rounded-sm border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-0.5">
-          {PERIOD_OPTIONS.map((opt) => (
-            <Button
-              key={opt.id}
-              type="button"
-              size="xs"
-              variant={period === opt.id ? "default" : "subtle"}
-              color="gray"
-              onClick={() => setPeriod(opt.id)}
-              styles={
-                period === opt.id
-                  ? {
-                      root: {
-                        backgroundColor: "var(--surface-card)",
-                        borderColor: "var(--border-subtle)",
-                        color: "var(--ink-primary)",
-                        borderBottom: "2px solid #D4AF37",
-                        fontWeight: 600
-                      }
-                    }
-                  : { root: { color: "var(--ink-muted)" } }
-              }
-            >
-              {opt.label}
-            </Button>
-          ))}
+      {error && (
+        <div className="px-6 py-3 border-b border-[var(--border-subtle)]">
+          <ErrorBanner message={error} onRetry={() => load(period)} />
         </div>
-      </div>
-
-      {error && <ErrorBanner message={error} onRetry={() => load(period)} />}
+      )}
 
       <MetricStrip
         columns={3}
@@ -222,8 +197,7 @@ export function OverviewPage({ refreshKey }: { refreshKey: number }) {
             label: "Fleet Commission",
             value: formatCurrency(kpis.fleetCommission),
             deltaPct: kpis.commissionDeltaPct,
-            sublabel: "Credit − Cash − Drivers Balance",
-            accent: true
+            sublabel: "Credit − Cash − Drivers Balance"
           },
           {
             label: "Drivers Total Balance",
@@ -249,181 +223,187 @@ export function OverviewPage({ refreshKey }: { refreshKey: number }) {
         ]}
       />
 
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-        <Paper
-          withBorder
-          radius="md"
-          p="md"
-          className="xl:col-span-2"
-          style={{ backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" }}
-        >
-          <Stack gap="md">
-            <Group justify="space-between" align="center" gap="sm" wrap="wrap">
-              <div>
-                <Text size="sm" fw={600} c="var(--ink-primary)">
-                  Revenue, Cash &amp; Fleet Commission Trend
-                </Text>
-                <Text size="xs" c="dimmed">
-                  {grain === "daily" ? "Last 30 active operating days" : grain === "monthly" ? "Monthly rollup comparison" : "Annual fleet totals"}
-                </Text>
+      {/* Flush Linear Split Section: Smooth Trend Area + Weekly Payroll Snapshot */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 border-b border-[var(--border-subtle)] divide-y lg:divide-y-0 lg:divide-x divide-[var(--border-subtle)]">
+        <div className="lg:col-span-2 px-5 sm:px-6 py-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-[13px] font-semibold text-[var(--ink-primary)]">
+                Revenue, Cash &amp; Fleet Commission Trend
               </div>
-              <SegmentedControl
-                size="xs"
-                value={grain}
-                onChange={(val) => setGrain(val as SeriesGrain)}
-                data={[
-                  { value: "daily", label: "Daily" },
-                  { value: "monthly", label: "Monthly" },
-                  { value: "yearly", label: "Yearly" }
-                ]}
-              />
-            </Group>
-
-            <div className="h-72 w-full">
-              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                {grain === "daily" ? (
-                  <AreaChart data={activeSeries} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id="creditGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#D4AF37" stopOpacity={0.28} />
-                        <stop offset="95%" stopColor="#D4AF37" stopOpacity={0} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                    <XAxis dataKey="label" tick={{ fill: tickColor, fontSize: 11 }} />
-                    <YAxis tick={{ fill: tickColor, fontSize: 11 }} tickFormatter={(v) => `$${Math.round(v / 1000)}k`} />
-                    <Tooltip
-                      contentStyle={{ backgroundColor: tooltipBg, borderColor: tooltipBorder, borderRadius: "6px", fontSize: "12px" }}
-                      formatter={(val: number, name: string) => [formatCurrency(val), name]}
-                    />
-                    <Area type="monotone" dataKey="totalCredit" name="Gross Credit" stroke="#D4AF37" strokeWidth={2} fill="url(#creditGrad)" />
-                    <Area type="monotone" dataKey="fleetCommission" name="Fleet Commission" stroke="#10B981" strokeWidth={1.75} fillOpacity={0} />
-                  </AreaChart>
-                ) : (
-                  <BarChart data={activeSeries} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                    <XAxis dataKey="label" tick={{ fill: tickColor, fontSize: 11 }} />
-                    <YAxis tick={{ fill: tickColor, fontSize: 11 }} tickFormatter={(v) => `$${Math.round(v / 1000)}k`} />
-                    <Tooltip
-                      contentStyle={{ backgroundColor: tooltipBg, borderColor: tooltipBorder, borderRadius: "6px", fontSize: "12px" }}
-                      formatter={(val: number, name: string) => [formatCurrency(val), name]}
-                    />
-                    <Bar dataKey="totalCredit" name="Gross Credit" fill="#D4AF37" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="driversTotalBalance" name="Driver Balances" fill="#64748b" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="fleetCommission" name="Fleet Commission" fill="#10B981" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                )}
-              </ResponsiveContainer>
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--ink-muted)] mt-0.5">
+                <span>
+                  {grain === "daily" ? "Last 30 operating days" : grain === "monthly" ? "Monthly rollup" : "Annual totals"}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#D4AF37]" />
+                  Gross
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#8A8F98]" />
+                  Drivers
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  Commission
+                </span>
+              </div>
             </div>
-          </Stack>
-        </Paper>
+            <SegmentedControl
+              size="xs"
+              value={grain}
+              onChange={(val) => setGrain(val as SeriesGrain)}
+              data={[
+                { value: "daily", label: "Daily" },
+                { value: "monthly", label: "Monthly" },
+                { value: "yearly", label: "Yearly" }
+              ]}
+            />
+          </div>
+
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+              <AreaChart data={activeSeries} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="linearGoldFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#D4AF37" stopOpacity={0.18} />
+                    <stop offset="100%" stopColor="#D4AF37" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid stroke={gridStroke} vertical={false} />
+                <XAxis dataKey="label" tick={{ fill: tickColor, fontSize: 11 }} axisLine={false} tickLine={false} />
+                <YAxis
+                  tick={{ fill: tickColor, fontSize: 11 }}
+                  tickFormatter={(v) => `$${Math.round(v / 1000)}k`}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip
+                  cursor={{ stroke: cursorStroke, strokeWidth: 1, fill: "transparent" }}
+                  contentStyle={{
+                    backgroundColor: tooltipBg,
+                    borderColor: tooltipBorder,
+                    borderRadius: "6px",
+                    fontSize: "12px",
+                    color: resolved === "dark" ? "#F7F8F8" : "#111318"
+                  }}
+                  itemStyle={{ color: resolved === "dark" ? "#C8CDD5" : "#374151" }}
+                  labelStyle={{ color: resolved === "dark" ? "#F7F8F8" : "#111318", fontWeight: 600, marginBottom: 4 }}
+                  formatter={(val: number, name: string) => [formatCurrency(val), name]}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="totalCredit"
+                  name="Gross Credit"
+                  stroke="#D4AF37"
+                  strokeWidth={2}
+                  fill="url(#linearGoldFill)"
+                />
+                <Area
+                  type="monotone"
+                  dataKey="driversTotalBalance"
+                  name="Driver Balances"
+                  stroke={resolved === "dark" ? "#6B7280" : "#9CA3AF"}
+                  strokeWidth={1.5}
+                  fillOpacity={0}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="fleetCommission"
+                  name="Fleet Commission"
+                  stroke="#10B981"
+                  strokeWidth={1.75}
+                  fillOpacity={0}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
 
         {canOpenPayroll ? (
-          <Paper
-            component="button"
+          <button
             type="button"
-            withBorder
-            radius="md"
-            p="md"
             onClick={() => navigate("/payroll")}
-            className="portal-card-interactive text-left w-full cursor-pointer transition-colors"
-            style={{ backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" }}
+            className="text-left w-full hover:bg-[var(--surface-hover)]/40 transition-colors cursor-pointer"
           >
-            {snapshotBody}
-          </Paper>
+            {snapshotContent}
+          </button>
         ) : (
-          <Paper
-            withBorder
-            radius="md"
-            p="md"
-            style={{ backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" }}
-          >
-            {snapshotBody}
-          </Paper>
+          <div>{snapshotContent}</div>
         )}
       </div>
 
+      {/* Top Drivers Linear Table */}
       {topDrivers && topDrivers.length > 0 && (
-        <Paper
-          withBorder
-          radius="md"
-          style={{
-            backgroundColor: "var(--surface-card)",
-            borderColor: "var(--border-subtle)",
-            overflow: "hidden"
-          }}
-        >
-          <div className="px-4 py-3 sm:px-5 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
-            <Group gap="xs">
-              <Trophy className="h-4 w-4 text-[#D4AF37]" />
-              <div>
-                <Text size="sm" fw={600} c="var(--ink-primary)">
-                  Top Drivers — {data.periodLabel || "Selected Period"}
-                </Text>
-                <Text size="xs" c="dimmed">
-                  Click any driver to open their 360° performance, promo &amp; loan profile
-                </Text>
+        <div className="border-b border-[var(--border-subtle)]">
+          <div className="px-5 sm:px-6 py-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+            <div>
+              <div className="text-[13px] font-semibold text-[var(--ink-primary)]">
+                Top Drivers — {data.periodLabel || "Selected Period"}
               </div>
-            </Group>
-            <StatusBadge tone="slate">{topDrivers.length} drivers</StatusBadge>
+              <div className="text-[11px] text-[var(--ink-muted)]">
+                Click any driver to open their 360° performance, promo &amp; loan profile
+              </div>
+            </div>
+            <span className="text-[11px] text-[var(--ink-muted)] num">{topDrivers.length} drivers</span>
           </div>
 
           <div className="overflow-x-auto">
             <Table
               highlightOnHover
-              horizontalSpacing="sm"
-              verticalSpacing="xs"
+              horizontalSpacing="md"
+              verticalSpacing={7}
               styles={{
                 table: { fontSize: "0.8125rem" },
                 th: {
                   fontSize: "0.6875rem",
-                  fontWeight: 600,
-                  textTransform: "uppercase",
-                  letterSpacing: "0.05em",
+                  fontWeight: 500,
                   color: "var(--ink-muted)",
-                  backgroundColor: "var(--surface-inset)",
-                  borderBottom: "1px solid var(--border-subtle)"
+                  backgroundColor: "var(--surface-card)",
+                  borderBottom: "1px solid var(--border-subtle)",
+                  paddingTop: 7,
+                  paddingBottom: 7
                 },
-                td: { borderColor: "var(--border-subtle)" }
+                td: { borderColor: "var(--border-subtle)", fontVariantNumeric: "tabular-nums" }
               }}
             >
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th w={40}>#</Table.Th>
+                  <Table.Th w={40} className="pl-5 sm:pl-6">#</Table.Th>
                   <Table.Th>Driver</Table.Th>
                   <Table.Th ta="right">Gross Fare</Table.Th>
                   <Table.Th ta="right">Trips</Table.Th>
                   <Table.Th ta="right">Hours</Table.Th>
                   <Table.Th ta="right">Avg $/Hr</Table.Th>
-                  <Table.Th ta="right">Driver Balance</Table.Th>
+                  <Table.Th ta="right" className="pr-5 sm:pr-6">Driver Balance</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
                 {topDrivers.map((d, idx) => (
                   <Table.Tr key={d.driverName}>
-                    <Table.Td className="font-mono text-xs text-[var(--ink-muted)]">{idx + 1}</Table.Td>
+                    <Table.Td className="num text-xs text-[var(--ink-muted)] pl-5 sm:pl-6">{idx + 1}</Table.Td>
                     <Table.Td>
                       <button
                         type="button"
                         onClick={() => openDriverProfile(d.driverName)}
-                        className="font-semibold text-[var(--ink-primary)] hover:text-[#856814] dark:hover:text-[#F0DC82] hover:underline text-left"
+                        className="font-medium text-[var(--ink-primary)] hover:text-[#D4AF37] hover:underline text-left"
                       >
                         {d.driverName}
                       </button>
                     </Table.Td>
-                    <Table.Td ta="right" className="font-mono tabular-nums font-semibold">
+                    <Table.Td ta="right" className="num font-medium">
                       {formatCurrency(d.grossFare)}
                     </Table.Td>
-                    <Table.Td ta="right" className="font-mono tabular-nums">
+                    <Table.Td ta="right" className="num text-[var(--ink-secondary)]">
                       {formatNumber(d.trips)}
                     </Table.Td>
-                    <Table.Td ta="right" className="font-mono tabular-nums">
+                    <Table.Td ta="right" className="num text-[var(--ink-secondary)]">
                       {formatNumber(d.hours, 1)}
                     </Table.Td>
-                    <Table.Td ta="right" className="font-mono tabular-nums text-[var(--ink-muted)]">
+                    <Table.Td ta="right" className="num text-[var(--ink-muted)]">
                       {formatCurrency(d.avgPerHour)}/h
                     </Table.Td>
-                    <Table.Td ta="right" className="font-mono font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                    <Table.Td ta="right" className="num font-medium text-emerald-600 dark:text-emerald-400 pr-5 sm:pr-6">
                       {formatCurrency(d.balance)}
                     </Table.Td>
                   </Table.Tr>
@@ -431,8 +411,8 @@ export function OverviewPage({ refreshKey }: { refreshKey: number }) {
               </Table.Tbody>
             </Table>
           </div>
-        </Paper>
+        </div>
       )}
-    </Stack>
+    </div>
   );
 }

@@ -1,18 +1,5 @@
 import React, { useState } from "react";
-import {
-  Alert,
-  Anchor,
-  Button,
-  Checkbox,
-  Divider,
-  Group,
-  Paper,
-  PasswordInput,
-  SegmentedControl,
-  Stack,
-  Text,
-  TextInput
-} from "@mantine/core";
+import { Alert, Anchor, Button, Checkbox, PasswordInput, Stack, Text, TextInput } from "@mantine/core";
 import { ArrowRight, CheckCircle2, Mail, Monitor, Moon, ShieldCheck, Sparkles, Sun } from "lucide-react";
 import { PORTAL_ENV } from "../config/env";
 import { callPortalApi } from "../api/client";
@@ -70,227 +57,204 @@ export function LoginPage() {
     }
   };
 
-  return (
-    <div className="min-h-screen flex flex-col justify-between p-4 sm:p-8 bg-[var(--bg-canvas)]">
-      <header className="flex items-center justify-between max-w-5xl w-full mx-auto">
-        <Group gap="sm">
-          <AyoahLogo compact />
-          <Text size="xs" fw={600} tt="uppercase" c="dimmed" visibleFrom="sm" style={{ letterSpacing: "0.06em" }}>
-            Balance Portal
-          </Text>
-        </Group>
+  const themes: { id: ThemePreference; label: string; icon: React.ReactNode }[] = [
+    { id: "system", label: "System", icon: <Monitor className="h-3.5 w-3.5" /> },
+    { id: "light", label: "Light", icon: <Sun className="h-3.5 w-3.5" /> },
+    { id: "dark", label: "Dark", icon: <Moon className="h-3.5 w-3.5" /> }
+  ];
 
-        <SegmentedControl
-          size="xs"
+  return (
+    <div className="min-h-screen flex flex-col justify-between p-4 sm:p-6 bg-[var(--bg-chrome)] text-[var(--ink-primary)]">
+      <header className="flex items-center justify-between max-w-5xl w-full mx-auto">
+        <div className="flex items-center gap-2.5">
+          <AyoahLogo compact />
+          <span className="hidden sm:inline text-xs font-medium text-[var(--ink-muted)]">
+            Balance Portal
+          </span>
+        </div>
+
+        <div
+          role="group"
           aria-label="Theme preference"
-          value={preference}
-          onChange={(val) => setPreference(val as ThemePreference)}
-          data={[
-            {
-              value: "system",
-              label: (
-                <span className="inline-flex items-center gap-1">
-                  <Monitor className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">System</span>
-                </span>
-              )
-            },
-            {
-              value: "light",
-              label: (
-                <span className="inline-flex items-center gap-1">
-                  <Sun className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Light</span>
-                </span>
-              )
-            },
-            {
-              value: "dark",
-              label: (
-                <span className="inline-flex items-center gap-1">
-                  <Moon className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Dark</span>
-                </span>
-              )
-            }
-          ]}
-        />
+          className="inline-flex rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] p-0.5"
+        >
+          {themes.map((t) => {
+            const active = preference === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setPreference(t.id)}
+                className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+                  active ? "bg-[var(--surface-hover)] text-[var(--ink-primary)]" : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                }`}
+              >
+                {t.icon}
+                <span className="hidden sm:inline">{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </header>
 
       <main className="my-auto py-8 flex items-center justify-center">
-        <Paper
-          withBorder
-          radius="md"
-          p={{ base: "lg", sm: "xl" }}
-          w="100%"
-          maw={420}
-          style={{
-            backgroundColor: "var(--surface-card)",
-            borderColor: "var(--border-subtle)"
-          }}
-        >
-          <Stack gap="lg">
-            <Stack gap={8}>
-              <div>
-                <StatusBadge tone="gold">
-                  {PORTAL_ENV.environmentMode === "production" ? "FLEET OPERATIONS PORTAL" : "LIVE SANDBOX · ZERO PII"}
-                </StatusBadge>
-              </div>
-              <h1 className="text-2xl font-bold tracking-tight text-[var(--ink-primary)] pt-0.5">
-                {forgotMode ? (
-                  <>
-                    Reset your <span className="text-[#856814] dark:text-[#D4AF37]">Password</span>
-                  </>
-                ) : (
-                  <>
-                    Sign in to <span className="text-[#856814] dark:text-[#D4AF37]">Operations</span>
-                  </>
-                )}
-              </h1>
-              <Text size="xs" c="dimmed">
-                {forgotMode
-                  ? "Enter your work email and we will send a password reset link."
-                  : "Authorized AYOAH Go Transportation operations staff and drivers."}
-              </Text>
-            </Stack>
+        <div className="w-full max-w-[360px] space-y-6">
+          <div className="space-y-2 text-center flex flex-col items-center">
+            <StatusBadge tone="gold">
+              {PORTAL_ENV.environmentMode === "production" ? "Fleet Operations Portal" : "Live Sandbox · Zero PII"}
+            </StatusBadge>
+            <h1 className="text-[22px] font-semibold tracking-tight text-[var(--ink-primary)] pt-1">
+              {forgotMode ? "Reset your Password" : "Sign in to Operations"}
+            </h1>
+            <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+              {forgotMode
+                ? "Enter your work email and we will send a password reset link."
+                : "Authorized AYOAH Go Transportation operations staff and drivers."}
+            </p>
+          </div>
 
-            {errorMsg && (
-              <Alert color="red" variant="light" radius="sm" role="alert">
-                <Text size="xs">{errorMsg}</Text>
-              </Alert>
-            )}
+          {errorMsg && (
+            <Alert color="red" variant="light" radius="sm" role="alert">
+              <Text size="xs">{errorMsg}</Text>
+            </Alert>
+          )}
 
-            {resetSentMsg && (
-              <Alert color="teal" variant="light" radius="sm" icon={<CheckCircle2 className="h-4 w-4" />} role="status">
-                <Text size="xs">{resetSentMsg}</Text>
-              </Alert>
-            )}
+          {resetSentMsg && (
+            <Alert color="teal" variant="light" radius="sm" icon={<CheckCircle2 className="h-4 w-4" />} role="status">
+              <Text size="xs">{resetSentMsg}</Text>
+            </Alert>
+          )}
 
-            <form onSubmit={handleSubmit}>
-              <Stack gap="md">
-                <TextInput
-                  id="login-email"
-                  label="Work Email"
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.currentTarget.value)}
-                  placeholder="ops@ayoahgo.com"
-                  size="sm"
-                />
+          <form onSubmit={handleSubmit}>
+            <Stack gap="sm">
+              <TextInput
+                id="login-email"
+                label="Work Email"
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.currentTarget.value)}
+                placeholder="ops@ayoahgo.com"
+                size="sm"
+                styles={{
+                  input: { backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" }
+                }}
+              />
 
-                {!forgotMode && (
-                  <>
-                    <div>
-                      <Group justify="space-between" mb={4}>
-                        <label
-                          htmlFor="login-password"
-                          className="text-sm font-medium text-[var(--ink-primary)]"
-                        >
-                          Password
-                        </label>
-                        <Anchor
-                          component="button"
-                          type="button"
-                          size="xs"
-                          fw={600}
-                          c="#D4AF37"
-                          onClick={() => {
-                            setForgotMode(true);
-                            setErrorMsg(null);
-                            setResetSentMsg(null);
-                          }}
-                        >
-                          Forgot password?
-                        </Anchor>
-                      </Group>
-                      <PasswordInput
-                        id="login-password"
-                        required
-                        autoComplete="current-password"
-                        value={password}
-                        onChange={(e) => setPassword(e.currentTarget.value)}
-                        placeholder="••••••••••••"
-                        size="sm"
-                      />
+              {!forgotMode && (
+                <>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label
+                        htmlFor="login-password"
+                        className="text-xs font-medium text-[var(--ink-secondary)]"
+                      >
+                        Password
+                      </label>
+                      <Anchor
+                        component="button"
+                        type="button"
+                        size="xs"
+                        c="dimmed"
+                        onClick={() => {
+                          setForgotMode(true);
+                          setErrorMsg(null);
+                          setResetSentMsg(null);
+                        }}
+                      >
+                        Forgot password?
+                      </Anchor>
                     </div>
-
-                    <Checkbox
-                      label="Keep me signed in"
-                      checked={rememberMe}
-                      onChange={(e) => setRememberMe(e.currentTarget.checked)}
-                      color="ayoahGold"
-                      size="xs"
+                    <PasswordInput
+                      id="login-password"
+                      required
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.currentTarget.value)}
+                      placeholder="••••••••••••"
+                      size="sm"
+                      styles={{
+                        input: { backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" }
+                      }}
                     />
-                  </>
-                )}
+                  </div>
 
-                <Button
-                  type="submit"
-                  fullWidth
-                  size="sm"
-                  color="ayoahGold"
-                  c="#171C24"
-                  loading={submitting}
-                  leftSection={forgotMode ? <Mail className="h-4 w-4" /> : undefined}
-                  rightSection={!forgotMode ? <ArrowRight className="h-4 w-4" /> : undefined}
-                >
-                  {submitting
-                    ? forgotMode
-                      ? "Sending reset link..."
-                      : "Signing in..."
-                    : forgotMode
-                    ? "Send Reset Link"
-                    : "Sign In"}
-                </Button>
-
-                {forgotMode && (
-                  <Button
-                    type="button"
-                    variant="subtle"
-                    color="gray"
-                    size="xs"
-                    onClick={() => {
-                      setForgotMode(false);
-                      setErrorMsg(null);
-                      setResetSentMsg(null);
-                    }}
-                  >
-                    Back to Sign In
-                  </Button>
-                )}
-              </Stack>
-            </form>
-
-            {PORTAL_ENV.isDemoAllowed && !forgotMode && (
-              <>
-                <Divider color="var(--border-subtle)" />
-                <Stack gap={6}>
-                  <Button
-                    type="button"
-                    fullWidth
-                    size="sm"
-                    variant="light"
+                  <Checkbox
+                    label="Keep me signed in"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.currentTarget.checked)}
                     color="ayoahGold"
-                    onClick={handleDemo}
-                    disabled={submitting}
-                    leftSection={<Sparkles className="h-4 w-4" />}
-                  >
-                    Enter Live Demo (Admin)
-                  </Button>
-                  <Text size="11px" c="dimmed" ta="center">
-                    Synthetic zero-PII dataset modeling AYOAH Go payroll, loans, and daily balances.
-                  </Text>
-                </Stack>
-              </>
-            )}
-          </Stack>
-        </Paper>
+                    size="xs"
+                    mt={2}
+                  />
+                </>
+              )}
+
+              <Button
+                type="submit"
+                fullWidth
+                size="sm"
+                mt="xs"
+                color="ayoahGold"
+                c="#0F1011"
+                loading={submitting}
+                leftSection={forgotMode ? <Mail className="h-3.5 w-3.5" /> : undefined}
+                rightSection={!forgotMode ? <ArrowRight className="h-3.5 w-3.5" /> : undefined}
+              >
+                {submitting
+                  ? forgotMode
+                    ? "Sending reset link..."
+                    : "Signing in..."
+                  : forgotMode
+                  ? "Send Reset Link"
+                  : "Sign In"}
+              </Button>
+
+              {forgotMode && (
+                <Button
+                  type="button"
+                  variant="subtle"
+                  color="gray"
+                  size="xs"
+                  onClick={() => {
+                    setForgotMode(false);
+                    setErrorMsg(null);
+                    setResetSentMsg(null);
+                  }}
+                >
+                  Back to Sign In
+                </Button>
+              )}
+            </Stack>
+          </form>
+
+          {PORTAL_ENV.isDemoAllowed && !forgotMode && (
+            <div className="pt-4 border-t border-[var(--border-subtle)] space-y-2">
+              <Button
+                type="button"
+                fullWidth
+                size="sm"
+                variant="default"
+                onClick={handleDemo}
+                disabled={submitting}
+                leftSection={<Sparkles className="h-3.5 w-3.5 text-[#D4AF37]" />}
+                styles={{
+                  root: { backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" }
+                }}
+              >
+                Enter Live Demo (Admin)
+              </Button>
+              <p className="text-[11px] text-center text-[var(--ink-muted)]">
+                Synthetic zero-PII dataset modeling AYOAH Go payroll, loans, and daily balances.
+              </p>
+            </div>
+          )}
+        </div>
       </main>
 
-      <footer className="text-center text-xs text-[var(--ink-muted)] flex items-center justify-center gap-1.5">
-        <ShieldCheck className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />
+      <footer className="text-center text-[11px] text-[var(--ink-muted)] flex items-center justify-center gap-1.5">
+        <ShieldCheck className="h-3.5 w-3.5 text-[#8A8F98]" />
         AYOAH Go Transportation · Drive with Purpose. Earn with Prestige.
       </footer>
     </div>

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Group, Paper, Select, Stack, Text, TextInput } from "@mantine/core";
+import { Alert, Button, Group, Select, Stack, Text, TextInput } from "@mantine/core";
 import { Check, Copy, History, Mail, RefreshCw, ShieldCheck, UserPlus, XCircle } from "lucide-react";
 import type {
   AuditLogEntry,
@@ -12,6 +12,7 @@ import type {
 } from "@shared/types/api";
 import { callPortalApi } from "../api/client";
 import { useAuth } from "../context/AuthContext";
+import { PageHeader } from "../components/layout/PageHeader";
 import { DataTable, type DataTableColumn } from "../components/ui/DataTable";
 import { MetricStrip } from "../components/ui/MetricStrip";
 import { PageSkeleton } from "../components/ui/Skeleton";
@@ -204,14 +205,14 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
 
   const indexCols: DataTableColumn<DriveIndexEntry>[] = [
     { key: "kind", header: "Kind", render: (r) => <StatusBadge tone={r.kind === "daily_month" ? "gold" : "blue"}>{r.kind === "daily_month" ? "Daily Month" : "Weekly Payroll"}</StatusBadge> },
-    { key: "label", header: "Label", sortValue: (r) => r.label, render: (r) => <span className="font-semibold">{r.label}</span> },
+    { key: "label", header: "Label", sortValue: (r) => r.label, render: (r) => <span className="font-medium">{r.label}</span> },
     { key: "key", header: "Key", render: (r) => <span className="font-mono text-xs">{r.key}</span> },
     { key: "masked", header: "Sheet ID (Masked)", render: (r) => <span className="font-mono text-xs text-[var(--ink-muted)]">{r.fileIdMasked}</span> },
     { key: "modified", header: "Drive Modified", sortValue: (r) => r.modifiedTime, render: (r) => <span className="text-xs text-[var(--ink-muted)]">{r.modifiedTime.slice(0, 16).replace("T", " ")}</span> }
   ];
 
   const auditCols: DataTableColumn<AuditLogEntry>[] = [
-    { key: "ts", header: "Timestamp", render: (r) => <span className="font-mono text-xs">{r.timestamp.slice(0, 19).replace("T", " ")}</span> },
+    { key: "ts", header: "Timestamp", render: (r) => <span className="num text-xs">{r.timestamp.slice(0, 19).replace("T", " ")}</span> },
     { key: "email", header: "User", render: (r) => <span className="font-medium">{r.email}</span> },
     { key: "role", header: "Role", render: (r) => <StatusBadge tone="slate">{r.role}</StatusBadge> },
     { key: "action", header: "Action", render: (r) => <span className="font-mono text-xs">{r.action}</span> },
@@ -220,11 +221,11 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
   ];
 
   const userCols: DataTableColumn<PortalUserRecord>[] = [
-    { key: "email", header: "Email", sortValue: (r) => r.email, render: (r) => <span className="font-semibold">{r.email}</span> },
+    { key: "email", header: "Email", sortValue: (r) => r.email, render: (r) => <span className="font-medium">{r.email}</span> },
     { key: "name", header: "Display Name", render: (r) => <span>{r.displayName}</span> },
     { key: "role", header: "Role", render: (r) => <StatusBadge tone={r.role === "owner" ? "gold" : r.role === "driver" ? "blue" : "slate"}>{r.role}</StatusBadge> },
     { key: "drv", header: "Scoped Driver", render: (r) => <span className="text-xs text-[var(--ink-muted)]">{r.driverName || "—"}</span> },
-    { key: "last", header: "Last Sign-In", render: (r) => <span className="font-mono text-xs text-[var(--ink-muted)]">{r.lastSignInAt ? r.lastSignInAt.slice(0, 16).replace("T", " ") : "Never"}</span> }
+    { key: "last", header: "Last Sign-In", render: (r) => <span className="num text-xs text-[var(--ink-muted)]">{r.lastSignInAt ? r.lastSignInAt.slice(0, 16).replace("T", " ") : "Never"}</span> }
   ];
 
   const inviteCols: DataTableColumn<PortalInvitationRecord>[] = [
@@ -234,7 +235,7 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
       sortValue: (r) => r.email,
       render: (r) => (
         <div className="space-y-0.5">
-          <div className="font-semibold text-[var(--ink-primary)]">{r.displayName}</div>
+          <div className="font-medium text-[var(--ink-primary)]">{r.displayName}</div>
           <div className="text-xs text-[var(--ink-muted)]">{r.email}</div>
         </div>
       )
@@ -255,7 +256,7 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
       sortValue: (r) => r.invitedAt,
       render: (r) => (
         <div className="space-y-0.5">
-          <div className="font-mono text-xs text-[var(--ink-primary)]">{r.invitedAt.slice(0, 16).replace("T", " ")}</div>
+          <div className="num text-xs text-[var(--ink-primary)]">{r.invitedAt.slice(0, 16).replace("T", " ")}</div>
           <div className="text-[11px] text-[var(--ink-muted)]">by {r.invitedBy}</div>
         </div>
       )
@@ -268,7 +269,7 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
           <StatusBadge tone={r.status === "accepted" ? "emerald" : r.status === "pending" ? "amber" : "slate"}>
             {r.status}
           </StatusBadge>
-          <div className="font-mono text-[11px] text-[var(--ink-muted)]">
+          <div className="num text-[11px] text-[var(--ink-muted)]">
             {r.acceptedAt ? r.acceptedAt.slice(0, 10) : r.revokedAt ? r.revokedAt.slice(0, 10) : "Awaiting user"}
           </div>
         </div>
@@ -284,8 +285,8 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
             <Button
               type="button"
               size="xs"
-              variant="light"
-              color="ayoahGold"
+              variant="subtle"
+              color="gray"
               disabled={sendingInvite}
               onClick={() =>
                 sendInviteRequest({
@@ -302,7 +303,7 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
             <Button
               type="button"
               size="xs"
-              variant="light"
+              variant="subtle"
               color="red"
               onClick={() => handleRevokeInvite(r.id)}
               leftSection={<XCircle className="h-3 w-3" />}
@@ -324,80 +325,82 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
   ];
 
   return (
-    <Stack gap="lg">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--ink-primary)]">
-            System Health &amp; Team Access
-          </h1>
-          <Text size="xs" c="dimmed" mt={2}>
-            Admin-only diagnostics · Environment: {data.environment.toUpperCase()} · Timezone: {data.timezone}
-          </Text>
-        </div>
+    <div className="flex flex-col">
+      <PageHeader
+        title="System Health & Team Access"
+        subtitle={`Environment: ${data.environment.toUpperCase()} · Timezone: ${data.timezone}`}
+        actions={
+          <Group gap="xs" wrap="wrap">
+            <Button
+              type="button"
+              size="xs"
+              variant="default"
+              onClick={handleBackfillHistory}
+              disabled={backfilling || rebuilding}
+              loading={backfilling}
+              leftSection={<History className="h-3.5 w-3.5" />}
+            >
+              {backfilling ? backfillProgress || "Backfilling..." : "Backfill All Months"}
+            </Button>
 
-        <Group gap="xs" wrap="wrap">
-          <Button
-            type="button"
-            size="xs"
-            variant="default"
-            onClick={handleBackfillHistory}
-            disabled={backfilling || rebuilding}
-            loading={backfilling}
-            leftSection={<History className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />}
-          >
-            {backfilling ? backfillProgress || "Backfilling..." : "Backfill All Months"}
-          </Button>
-
-          <Button
-            type="button"
-            size="xs"
-            variant="default"
-            onClick={handleRebuild}
-            disabled={rebuilding || backfilling}
-            loading={rebuilding}
-            leftSection={<RefreshCw className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />}
-          >
-            {rebuilding ? "Rebuilding Index..." : "Rebuild DriveIndex & Sync"}
-          </Button>
-        </Group>
-      </div>
+            <Button
+              type="button"
+              size="xs"
+              variant="default"
+              onClick={handleRebuild}
+              disabled={rebuilding || backfilling}
+              loading={rebuilding}
+              leftSection={<RefreshCw className="h-3.5 w-3.5" />}
+            >
+              {rebuilding ? "Rebuilding Index..." : "Rebuild DriveIndex & Sync"}
+            </Button>
+          </Group>
+        }
+      />
 
       {bannerMsg && (
-        <Alert color="teal" variant="light" radius="md" icon={<ShieldCheck className="h-4 w-4" />}>
-          <Stack gap="xs">
-            <Text size="xs">{bannerMsg}</Text>
-            {inviteWarning && (
-              <Text size="11px" c="yellow">
-                {inviteWarning}
-              </Text>
-            )}
-            {latestInviteLink && (
-              <Group gap="xs" wrap="wrap">
-                <TextInput
-                  readOnly
-                  size="xs"
-                  aria-label="Personal Invite Link"
-                  value={latestInviteLink}
-                  onFocus={(e) => e.currentTarget.select()}
-                  className="flex-1 min-w-[220px]"
-                  classNames={{ input: "font-mono text-[11px]" }}
-                />
-                <Button
-                  type="button"
-                  size="xs"
-                  color="ayoahGold"
-                  c="#171C24"
-                  onClick={handleCopyInviteLink}
-                  leftSection={copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                >
-                  {copiedLink ? "Copied" : "Copy Invite Link"}
-                </Button>
-              </Group>
-            )}
-          </Stack>
-        </Alert>
+        <div className="px-5 sm:px-6 py-2.5 border-b border-[var(--border-subtle)]">
+          <Alert color="teal" variant="light" radius="sm" icon={<ShieldCheck className="h-4 w-4" />}>
+            <Stack gap="xs">
+              <Text size="xs">{bannerMsg}</Text>
+              {inviteWarning && (
+                <Text size="11px" c="yellow">
+                  {inviteWarning}
+                </Text>
+              )}
+              {latestInviteLink && (
+                <Group gap="xs" wrap="wrap">
+                  <TextInput
+                    readOnly
+                    size="xs"
+                    aria-label="Personal Invite Link"
+                    value={latestInviteLink}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="flex-1 min-w-[220px]"
+                    classNames={{ input: "font-mono text-[11px]" }}
+                  />
+                  <Button
+                    type="button"
+                    size="xs"
+                    color="ayoahGold"
+                    c="#0F1011"
+                    onClick={handleCopyInviteLink}
+                    leftSection={copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  >
+                    {copiedLink ? "Copied" : "Copy Invite Link"}
+                  </Button>
+                </Group>
+              )}
+            </Stack>
+          </Alert>
+        </div>
       )}
-      {error && <ErrorBanner message={error} onRetry={load} />}
+
+      {error && (
+        <div className="px-6 py-3 border-b border-[var(--border-subtle)]">
+          <ErrorBanner message={error} onRetry={load} />
+        </div>
+      )}
 
       <MetricStrip
         columns={4}
@@ -409,82 +412,80 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
         ]}
       />
 
-      <Paper
-        withBorder
-        radius="md"
-        p="md"
-        style={{ backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" }}
-      >
-        <Stack gap="md">
-          <Group gap="xs">
-            <UserPlus className="h-4 w-4 text-[#856814] dark:text-[#D4AF37]" />
-            <div>
-              <Text size="sm" fw={600} c="var(--ink-primary)">
-                Invite Staff &amp; Drivers
-              </Text>
-              <Text size="xs" c="dimmed">
-                Send an email invitation and personal 7-day setup link so each team member creates their own password (no temporary passwords).
-              </Text>
-            </div>
-          </Group>
+      {/* Invite Staff & Drivers Strip */}
+      <div className="px-5 sm:px-6 py-4 border-b border-[var(--border-subtle)] space-y-3 bg-[var(--surface-card)]/30">
+        <Group gap="xs">
+          <UserPlus className="h-4 w-4 text-[#D4AF37]" />
+          <div>
+            <Text size="13px" fw={600} c="var(--ink-primary)">
+              Invite Staff &amp; Drivers
+            </Text>
+            <Text size="11px" c="dimmed">
+              Send an email invitation and personal 7-day setup link so each team member creates their own password (no temporary passwords).
+            </Text>
+          </div>
+        </Group>
 
-          <form onSubmit={handleSendInvite} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+        <form onSubmit={handleSendInvite} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+          <TextInput
+            id="ua-email"
+            label="Email"
+            type="email"
+            size="xs"
+            required
+            value={staffEmail}
+            onChange={(e) => setStaffEmail(e.currentTarget.value)}
+            placeholder="ops@ayoahgo.com"
+            styles={{ input: { backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" } }}
+          />
+
+          <TextInput
+            id="ua-name"
+            label="Display Name"
+            size="xs"
+            required
+            value={staffName}
+            onChange={(e) => setStaffName(e.currentTarget.value)}
+            placeholder="Operations Lead"
+            styles={{ input: { backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" } }}
+          />
+
+          <Select
+            id="ua-role"
+            label="Role"
+            size="xs"
+            allowDeselect={false}
+            value={staffRole}
+            onChange={(val) => setStaffRole((val || "ops") as PortalRole)}
+            data={roleOptions}
+            styles={{ input: { backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" } }}
+          />
+
+          {staffRole === "driver" && (
             <TextInput
-              id="ua-email"
-              label="Email"
-              type="email"
+              id="ua-driver-name"
+              label="Exact Sheet Driver Name"
               size="xs"
               required
-              value={staffEmail}
-              onChange={(e) => setStaffEmail(e.currentTarget.value)}
-              placeholder="ops@ayoahgo.com"
+              value={staffDriverName}
+              onChange={(e) => setStaffDriverName(e.currentTarget.value)}
+              placeholder="Matches Payroll Sheet"
+              styles={{ input: { backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" } }}
             />
+          )}
 
-            <TextInput
-              id="ua-name"
-              label="Display Name"
-              size="xs"
-              required
-              value={staffName}
-              onChange={(e) => setStaffName(e.currentTarget.value)}
-              placeholder="Operations Lead"
-            />
-
-            <Select
-              id="ua-role"
-              label="Role"
-              size="xs"
-              allowDeselect={false}
-              value={staffRole}
-              onChange={(val) => setStaffRole((val || "ops") as PortalRole)}
-              data={roleOptions}
-            />
-
-            {staffRole === "driver" && (
-              <TextInput
-                id="ua-driver-name"
-                label="Exact Sheet Driver Name"
-                size="xs"
-                required
-                value={staffDriverName}
-                onChange={(e) => setStaffDriverName(e.currentTarget.value)}
-                placeholder="Matches Payroll Sheet"
-              />
-            )}
-
-            <Button
-              type="submit"
-              size="xs"
-              color="ayoahGold"
-              c="#171C24"
-              loading={sendingInvite}
-              leftSection={<Mail className="h-3.5 w-3.5" />}
-            >
-              {sendingInvite ? "Sending..." : "Send Invite"}
-            </Button>
-          </form>
-        </Stack>
-      </Paper>
+          <Button
+            type="submit"
+            size="xs"
+            color="ayoahGold"
+            c="#0F1011"
+            loading={sendingInvite}
+            leftSection={<Mail className="h-3.5 w-3.5" />}
+          >
+            {sendingInvite ? "Sending..." : "Send Invite"}
+          </Button>
+        </form>
+      </div>
 
       <DataTable
         title="Sent Invitations"
@@ -500,6 +501,6 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
 
       <DataTable title="DriveIndex Manifest" rows={data.driveIndex} columns={indexCols} rowKey={(r) => `${r.kind}_${r.key}`} />
       <DataTable title="Recent Security Audit Log" rows={data.recentAuditLog} columns={auditCols} rowKey={(r, i) => `${r.timestamp}_${i}`} />
-    </Stack>
+    </div>
   );
 }

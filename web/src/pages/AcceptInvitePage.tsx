@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Alert, Anchor, Button, Group, Loader, Paper, PasswordInput, Stack, Text } from "@mantine/core";
+import { Alert, Anchor, Button, Group, Loader, PasswordInput, Stack, Text } from "@mantine/core";
 import { ArrowRight, CheckCircle2, KeyRound, ShieldCheck } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { LoginResponse, VerifyInviteResponse } from "@shared/types/api";
@@ -96,20 +96,20 @@ export function AcceptInvitePage({ supabaseAccessToken, mode = "invite", onConsu
   };
 
   return (
-    <div className="min-h-screen flex flex-col justify-between p-4 sm:p-8 bg-[var(--bg-canvas)]">
+    <div className="min-h-screen flex flex-col justify-between p-4 sm:p-6 bg-[var(--bg-chrome)] text-[var(--ink-primary)]">
       <header className="flex items-center justify-between max-w-5xl w-full mx-auto">
-        <Group gap="sm">
+        <div className="flex items-center gap-2.5">
           <AyoahLogo compact />
-          <Text size="xs" fw={600} tt="uppercase" c="dimmed" visibleFrom="sm" style={{ letterSpacing: "0.06em" }}>
+          <span className="hidden sm:inline text-xs font-medium text-[var(--ink-muted)]">
             Balance Portal
-          </Text>
-        </Group>
+          </span>
+        </div>
         <Anchor
           component="button"
           type="button"
           size="xs"
-          fw={600}
-          c="#D4AF37"
+          fw={500}
+          c="dimmed"
           onClick={() => {
             onConsumed();
             navigate("/", { replace: true });
@@ -120,17 +120,7 @@ export function AcceptInvitePage({ supabaseAccessToken, mode = "invite", onConsu
       </header>
 
       <main className="my-auto py-8 flex items-center justify-center">
-        <Paper
-          withBorder
-          radius="md"
-          p={{ base: "lg", sm: "xl" }}
-          w="100%"
-          maw={420}
-          style={{
-            backgroundColor: "var(--surface-card)",
-            borderColor: "var(--border-subtle)"
-          }}
-        >
+        <div className="w-full max-w-[360px]">
           {verifying ? (
             <Stack align="center" gap="sm" py="lg">
               <Loader size="sm" color="ayoahGold" />
@@ -141,9 +131,9 @@ export function AcceptInvitePage({ supabaseAccessToken, mode = "invite", onConsu
           ) : verifyError ? (
             <Stack gap="md">
               <div>
-                <StatusBadge tone="rose">INVITATION UNAVAILABLE</StatusBadge>
+                <StatusBadge tone="rose">Invitation Unavailable</StatusBadge>
               </div>
-              <h1 className="text-xl font-bold text-[var(--ink-primary)]">Invite Link Expired or Revoked</h1>
+              <h1 className="text-xl font-semibold text-[var(--ink-primary)]">Invite Link Expired or Revoked</h1>
               <Text size="xs" c="dimmed" lh={1.5}>
                 {verifyError}
               </Text>
@@ -151,7 +141,7 @@ export function AcceptInvitePage({ supabaseAccessToken, mode = "invite", onConsu
                 type="button"
                 fullWidth
                 color="ayoahGold"
-                c="#171C24"
+                c="#0F1011"
                 onClick={() => {
                   onConsumed();
                   navigate("/", { replace: true });
@@ -165,19 +155,11 @@ export function AcceptInvitePage({ supabaseAccessToken, mode = "invite", onConsu
               <Stack gap="lg">
                 <Stack gap={6}>
                   <Group justify="space-between" gap="xs">
-                    <StatusBadge tone="gold">{isRecovery ? "PASSWORD RESET" : "TEAM INVITATION"}</StatusBadge>
+                    <StatusBadge tone="gold">{isRecovery ? "Password Reset" : "Team Invitation"}</StatusBadge>
                     <StatusBadge tone="slate">{inviteInfo.role}</StatusBadge>
                   </Group>
-                  <h1 className="text-2xl font-bold tracking-tight text-[var(--ink-primary)] pt-0.5">
-                    {isRecovery ? (
-                      <>
-                        Reset Password, <span className="text-[#856814] dark:text-[#D4AF37]">{inviteInfo.displayName}</span>
-                      </>
-                    ) : (
-                      <>
-                        Welcome, <span className="text-[#856814] dark:text-[#D4AF37]">{inviteInfo.displayName}</span>
-                      </>
-                    )}
+                  <h1 className="text-[22px] font-semibold tracking-tight text-[var(--ink-primary)] pt-0.5">
+                    {isRecovery ? `Reset Password, ${inviteInfo.displayName}` : `Welcome, ${inviteInfo.displayName}`}
                   </h1>
                   <Text size="xs" c="dimmed" lh={1.5}>
                     {isRecovery ? "Set a new password for " : "Create your personal password for "}
@@ -192,7 +174,7 @@ export function AcceptInvitePage({ supabaseAccessToken, mode = "invite", onConsu
                 )}
 
                 <form onSubmit={handleSubmit}>
-                  <Stack gap="md">
+                  <Stack gap="sm">
                     <PasswordInput
                       id="invite-password"
                       label="Create Password (min 10 chars)"
@@ -204,6 +186,7 @@ export function AcceptInvitePage({ supabaseAccessToken, mode = "invite", onConsu
                       placeholder="At least 10 characters"
                       leftSection={<KeyRound className="h-3.5 w-3.5" />}
                       size="sm"
+                      styles={{ input: { backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" } }}
                     />
 
                     <PasswordInput
@@ -216,17 +199,19 @@ export function AcceptInvitePage({ supabaseAccessToken, mode = "invite", onConsu
                       onChange={(e) => setConfirmPassword(e.currentTarget.value)}
                       placeholder="Re-enter password"
                       size="sm"
+                      styles={{ input: { backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" } }}
                     />
 
                     <Button
                       type="submit"
                       fullWidth
                       size="sm"
+                      mt="xs"
                       color="ayoahGold"
-                      c="#171C24"
+                      c="#0F1011"
                       loading={submitting}
-                      leftSection={<CheckCircle2 className="h-4 w-4" />}
-                      rightSection={<ArrowRight className="h-4 w-4" />}
+                      leftSection={<CheckCircle2 className="h-3.5 w-3.5" />}
+                      rightSection={<ArrowRight className="h-3.5 w-3.5" />}
                     >
                       {submitting ? "Activating Account..." : "Set Password & Sign In"}
                     </Button>
@@ -235,11 +220,11 @@ export function AcceptInvitePage({ supabaseAccessToken, mode = "invite", onConsu
               </Stack>
             )
           )}
-        </Paper>
+        </div>
       </main>
 
-      <footer className="text-center text-xs text-[var(--ink-muted)] flex items-center justify-center gap-1.5">
-        <ShieldCheck className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />
+      <footer className="text-center text-[11px] text-[var(--ink-muted)] flex items-center justify-center gap-1.5">
+        <ShieldCheck className="h-3.5 w-3.5 text-[#8A8F98]" />
         AYOAH Go Transportation · Drive with Purpose. Earn with Prestige.
       </footer>
     </div>

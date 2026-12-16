@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Button, Checkbox, Group, Paper, Select, SimpleGrid, Stack, Table, Text, TextInput } from "@mantine/core";
+import { Button, Checkbox, Group, Select, SimpleGrid, Table, Text, TextInput } from "@mantine/core";
 import { RefreshCw } from "lucide-react";
 import type { DispatchEmployeeRow, DispatchPayrollPeriod, DispatchPayrollResponse } from "@shared/types/api";
 import { callPortalApi } from "../api/client";
 import { useAuth } from "../context/AuthContext";
+import { PageHeader } from "../components/layout/PageHeader";
 import { MetricStrip } from "../components/ui/MetricStrip";
 import { PageSkeleton } from "../components/ui/Skeleton";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
@@ -190,34 +191,33 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
   if (error && !data) return <ErrorBanner message={error} onRetry={load} />;
 
   return (
-    <Stack gap="lg">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--ink-primary)]">
-            Dispatcher Payroll &amp; EGP Bonus Calculator
-          </h1>
-          <Text size="xs" c="dimmed" mt={2}>
-            Read-only timesheet hours &amp; live USD → EGP bonus pool calculator (does not modify Google Sheets)
-          </Text>
+    <div className="flex flex-col">
+      <PageHeader
+        title="Dispatcher Payroll & EGP Bonus Calculator"
+        subtitle="Read-only timesheet hours & live USD → EGP bonus pool calculator"
+        actions={
+          (data?.periods?.length || 0) > 0 ? (
+            <Select
+              aria-label="Select payroll month"
+              size="xs"
+              searchable
+              allowDeselect={false}
+              w={180}
+              value={activePeriod?.periodKey || ""}
+              onChange={(val) => {
+                if (val) setSelectedKey(val);
+              }}
+              data={(data?.periods || []).map((p) => ({ value: p.periodKey, label: p.label }))}
+            />
+          ) : undefined
+        }
+      />
+
+      {error && (
+        <div className="px-6 py-3 border-b border-[var(--border-subtle)]">
+          <ErrorBanner message={error} onRetry={load} />
         </div>
-
-        {(data?.periods?.length || 0) > 0 && (
-          <Select
-            aria-label="Select payroll month"
-            size="xs"
-            searchable
-            allowDeselect={false}
-            w={180}
-            value={activePeriod?.periodKey || ""}
-            onChange={(val) => {
-              if (val) setSelectedKey(val);
-            }}
-            data={(data?.periods || []).map((p) => ({ value: p.periodKey, label: p.label }))}
-          />
-        )}
-      </div>
-
-      {error && <ErrorBanner message={error} onRetry={load} />}
+      )}
 
       {activePeriod && preview ? (
         <>
@@ -238,8 +238,7 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
               {
                 label: "Total Payroll Payout",
                 value: formatEgp(preview.totals.totalComp),
-                sublabel: `${preview.rows.length} staff rows`,
-                accent: true
+                sublabel: `${preview.rows.length} staff rows`
               },
               {
                 label: "Exchange Rate",
@@ -253,123 +252,102 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
             ]}
           />
 
-          <Paper
-            withBorder
-            radius="md"
-            p="md"
-            style={{ backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" }}
-          >
-            <Stack gap="md">
+          <div className="px-5 sm:px-6 py-4 border-b border-[var(--border-subtle)] space-y-3 bg-[var(--surface-card)]/30">
+            <div>
+              <Text size="13px" fw={600} c="var(--ink-primary)">
+                USD → EGP Bonus Distribution Controls
+              </Text>
+              <Text size="11px" c="dimmed">
+                Leaders receive 2× shares, eligible regular dispatchers receive 1× share, DR &amp; excluded staff receive 0.
+              </Text>
+            </div>
+
+            <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
               <div>
-                <Text size="sm" fw={600} c="var(--ink-primary)">
-                  USD → EGP Bonus Distribution Controls
-                </Text>
-                <Text size="xs" c="dimmed">
-                  Leaders receive 2× shares, eligible regular dispatchers receive 1× share, DR &amp; excluded staff receive 0.
-                </Text>
+                <Group justify="space-between" mb={4}>
+                  <label htmlFor="dp-bonus-usd" className="text-xs font-medium text-[var(--ink-muted)]">
+                    Bonus Pool (USD)
+                  </label>
+                  {activePeriod.bonusSource === "daily_balance_bonus_sheet" && (
+                    <StatusBadge tone="emerald">From Bonus Sheet</StatusBadge>
+                  )}
+                </Group>
+                <TextInput
+                  id="dp-bonus-usd"
+                  type="number"
+                  size="xs"
+                  min={0}
+                  step={10}
+                  value={String(bonusUsd)}
+                  onChange={(e) => setBonusUsd(Number(e.currentTarget.value || 0))}
+                  classNames={{ input: "num" }}
+                  styles={{ input: { backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" } }}
+                />
               </div>
 
-              <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
-                <div>
-                  <Group justify="space-between" mb={4}>
-                    <label htmlFor="dp-bonus-usd" className="text-xs font-medium text-[var(--ink-muted)]">
-                      Bonus Pool (USD)
-                    </label>
-                    {activePeriod.bonusSource === "daily_balance_bonus_sheet" && (
-                      <StatusBadge tone="emerald">From Bonus Sheet</StatusBadge>
-                    )}
-                  </Group>
+              <div>
+                <label htmlFor="dp-fx-rate" className="block text-xs font-medium text-[var(--ink-muted)] mb-1">
+                  USD → EGP Exchange Rate
+                </label>
+                <Group gap="xs" wrap="nowrap">
                   <TextInput
-                    id="dp-bonus-usd"
+                    id="dp-fx-rate"
                     type="number"
                     size="xs"
-                    min={0}
-                    step={10}
-                    value={String(bonusUsd)}
-                    onChange={(e) => setBonusUsd(Number(e.currentTarget.value || 0))}
-                    classNames={{ input: "font-mono" }}
+                    min={1}
+                    step={0.05}
+                    value={String(usdToEgp)}
+                    onChange={(e) => setUsdToEgp(Number(e.currentTarget.value || 0))}
+                    className="flex-1"
+                    classNames={{ input: "num" }}
+                    styles={{ input: { backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" } }}
                   />
-                </div>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="default"
+                    onClick={handleFetchFx}
+                    loading={fetchingFx}
+                    leftSection={<RefreshCw className="h-3.5 w-3.5" />}
+                  >
+                    Live
+                  </Button>
+                </Group>
+              </div>
 
-                <div>
-                  <label htmlFor="dp-fx-rate" className="block text-xs font-medium text-[var(--ink-muted)] mb-1">
-                    USD → EGP Exchange Rate
-                  </label>
-                  <Group gap="xs" wrap="nowrap">
-                    <TextInput
-                      id="dp-fx-rate"
-                      type="number"
-                      size="xs"
-                      min={1}
-                      step={0.05}
-                      value={String(usdToEgp)}
-                      onChange={(e) => setUsdToEgp(Number(e.currentTarget.value || 0))}
-                      className="flex-1"
-                      classNames={{ input: "font-mono" }}
-                    />
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="default"
-                      onClick={handleFetchFx}
-                      loading={fetchingFx}
-                      leftSection={<RefreshCw className="h-3.5 w-3.5" />}
-                    >
-                      Live
-                    </Button>
-                  </Group>
-                </div>
+              <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 py-2 flex flex-col justify-center">
+                <span className="text-[11px] text-[var(--ink-muted)] font-medium">
+                  Converted EGP Bonus Pool
+                </span>
+                <span className="num text-lg font-semibold text-[#856814] dark:text-[#E5C558]">
+                  {formatEgp(preview.totalEgpPool)}
+                </span>
+              </div>
+            </SimpleGrid>
+          </div>
 
-                <Paper
-                  withBorder
-                  radius="sm"
-                  p="sm"
-                  className="flex flex-col justify-center"
-                  style={{ backgroundColor: "var(--surface-inset)", borderColor: "var(--border-subtle)" }}
-                >
-                  <Text size="11px" c="dimmed" fw={500}>
-                    Converted EGP Bonus Pool
-                  </Text>
-                  <span className="font-mono text-lg font-bold text-[#856814] dark:text-[#F0DC82] tabular-nums">
-                    {formatEgp(preview.totalEgpPool)}
-                  </span>
-                </Paper>
-              </SimpleGrid>
-            </Stack>
-          </Paper>
-
-          <Paper
-            withBorder
-            radius="md"
-            style={{
-              backgroundColor: "var(--surface-card)",
-              borderColor: "var(--border-subtle)",
-              overflow: "hidden"
-            }}
-          >
-            <div className="px-4 py-3 sm:px-5 border-b border-[var(--border-subtle)] flex items-center justify-between">
-              <Text size="sm" fw={600} c="var(--ink-primary)">
+          <div className="border-b border-[var(--border-subtle)]">
+            <div className="px-5 sm:px-6 py-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between">
+              <Text size="13px" fw={600} c="var(--ink-primary)">
                 Management Summary — {activePeriod.label}
               </Text>
-              <StatusBadge tone="slate">{preview.rows.length} staff</StatusBadge>
+              <span className="text-[11px] text-[var(--ink-muted)] num">{preview.rows.length} staff</span>
             </div>
             <div className="overflow-x-auto">
               <Table
                 highlightOnHover
-                horizontalSpacing="sm"
-                verticalSpacing="xs"
+                horizontalSpacing="md"
+                verticalSpacing={7}
                 styles={{
                   table: { fontSize: "0.8125rem" },
                   th: {
                     fontSize: "0.6875rem",
-                    fontWeight: 600,
-                    textTransform: "uppercase",
-                    letterSpacing: "0.05em",
+                    fontWeight: 500,
                     color: "var(--ink-muted)",
-                    backgroundColor: "var(--surface-inset)",
+                    backgroundColor: "var(--surface-card)",
                     borderBottom: "1px solid var(--border-subtle)"
                   },
-                  td: { borderColor: "var(--border-subtle)" }
+                  td: { borderColor: "var(--border-subtle)", fontVariantNumeric: "tabular-nums" }
                 }}
               >
                 <Table.Thead>
@@ -385,17 +363,17 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
                     <Table.Th ta="right">Total Comp</Table.Th>
                   </Table.Tr>
                 </Table.Thead>
-                <Table.Tbody className="tabular-nums font-mono">
+                <Table.Tbody className="num">
                   {preview.rows.map((emp) => (
                     <Table.Tr key={emp.name}>
-                      <Table.Td className="font-sans font-semibold text-[var(--ink-primary)]">
+                      <Table.Td className="font-medium text-[var(--ink-primary)]">
                         <div className="inline-flex flex-wrap items-center gap-1.5">
                           <span>{emp.name}</span>
                           {emp.isDR && <StatusBadge tone="blue">DR</StatusBadge>}
                           {emp.isSelfCalculated && <StatusBadge tone="gold">Self-Calc · 6h/d</StatusBadge>}
                         </div>
                       </Table.Td>
-                      <Table.Td ta="center" className="font-sans">
+                      <Table.Td ta="center">
                         <div className="inline-flex justify-center">
                           <Checkbox
                             size="xs"
@@ -407,7 +385,7 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
                           />
                         </div>
                       </Table.Td>
-                      <Table.Td ta="center" className="font-sans">
+                      <Table.Td ta="center">
                         <div className="inline-flex justify-center">
                           <Checkbox
                             size="xs"
@@ -419,29 +397,35 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
                           />
                         </div>
                       </Table.Td>
-                      <Table.Td ta="right" className="text-[var(--ink-primary)]">
+                      <Table.Td ta="right" className="text-[var(--ink-secondary)]">
                         {emp.isSelfCalculated ? (
-                          <span className="font-sans text-[11px] text-[var(--ink-muted)]">~6h/d (5d/wk)</span>
+                          <span className="text-[11px] text-[var(--ink-muted)]">~6h/d (5d/wk)</span>
                         ) : (
                           emp.displayWT.toFixed(1)
                         )}
                       </Table.Td>
-                      <Table.Td ta="right">{emp.isSelfCalculated ? "—" : emp.totalOT.toFixed(1)}</Table.Td>
-                      <Table.Td ta="right">{emp.isSelfCalculated ? "—" : formatEgp(emp.rate)}</Table.Td>
-                      <Table.Td ta="right">{emp.isSelfCalculated ? "—" : formatEgp(emp.baseComp)}</Table.Td>
+                      <Table.Td ta="right" className="text-[var(--ink-muted)]">
+                        {emp.isSelfCalculated ? "—" : emp.totalOT.toFixed(1)}
+                      </Table.Td>
+                      <Table.Td ta="right" className="text-[var(--ink-muted)]">
+                        {emp.isSelfCalculated ? "—" : formatEgp(emp.rate)}
+                      </Table.Td>
+                      <Table.Td ta="right">
+                        {emp.isSelfCalculated ? "—" : formatEgp(emp.baseComp)}
+                      </Table.Td>
                       <Table.Td ta="right" className="text-emerald-600 dark:text-emerald-400">
                         {formatEgp(emp.bonus)}
                       </Table.Td>
-                      <Table.Td ta="right" className="font-bold text-[#856814] dark:text-[#F0DC82]">
+                      <Table.Td ta="right" className="font-semibold text-[#856814] dark:text-[#E5C558]">
                         {formatEgp(emp.totalComp)}
                       </Table.Td>
                     </Table.Tr>
                   ))}
                 </Table.Tbody>
                 <Table.Tfoot>
-                  <Table.Tr className="border-t-2 border-[var(--border-subtle)] bg-[var(--surface-inset)] font-mono text-xs font-bold tabular-nums">
-                    <Table.Td className="font-sans text-[var(--ink-primary)]" colSpan={3}>
-                      GRAND TOTAL
+                  <Table.Tr className="border-t border-[var(--border-subtle)] bg-[var(--surface-card)] num text-xs font-semibold">
+                    <Table.Td className="text-[var(--ink-primary)]" colSpan={3}>
+                      Grand Total
                     </Table.Td>
                     <Table.Td ta="right">{preview.totals.totalWT.toFixed(1)}</Table.Td>
                     <Table.Td ta="right">{preview.totals.totalOT.toFixed(1)}</Table.Td>
@@ -450,21 +434,23 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
                     <Table.Td ta="right" className="text-emerald-600 dark:text-emerald-400">
                       {formatEgp(preview.totals.bonus)}
                     </Table.Td>
-                    <Table.Td ta="right" className="text-[#856814] dark:text-[#F0DC82]">
+                    <Table.Td ta="right" className="text-[#856814] dark:text-[#E5C558]">
                       {formatEgp(preview.totals.totalComp)}
                     </Table.Td>
                   </Table.Tr>
                 </Table.Tfoot>
               </Table>
             </div>
-          </Paper>
+          </div>
         </>
       ) : (
-        <EmptyState
-          title="No Working Time tabs synced"
-          description="No Working Time dispatcher payroll tabs found yet. Share your Working Time sheet with Owner email and run Refresh."
-        />
+        <div className="p-6">
+          <EmptyState
+            title="No Working Time tabs synced"
+            description="No Working Time dispatcher payroll tabs found yet. Share your Working Time sheet with Owner email and run Refresh."
+          />
+        </div>
       )}
-    </Stack>
+    </div>
   );
 }

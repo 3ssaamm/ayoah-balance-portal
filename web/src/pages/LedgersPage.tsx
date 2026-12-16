@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Button, Group, Progress, Select, Stack, Text } from "@mantine/core";
+import { Alert, Group, Progress, Select, Text } from "@mantine/core";
 import { AlertTriangle } from "lucide-react";
 import type { DriverPromoRecord, LoanRecord, LoansAndPromosResponse } from "@shared/types/api";
 import { callPortalApi, getCachedPortalData } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useDriverDrawer } from "../context/DriverDrawerContext";
+import { PageHeader } from "../components/layout/PageHeader";
 import { DataTable, type DataTableColumn } from "../components/ui/DataTable";
 import { MetricStrip } from "../components/ui/MetricStrip";
 import { PageSkeleton } from "../components/ui/Skeleton";
@@ -65,24 +66,24 @@ export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: numb
         <button
           type="button"
           onClick={() => openDriverProfile(r.driverName)}
-          className="font-semibold text-left hover:text-[#856814] dark:hover:text-[#F0DC82] hover:underline"
+          className="font-medium text-left hover:text-[#D4AF37] hover:underline"
         >
           {r.driverName}
         </button>
       )
     },
-    { key: "loanDate", header: "Issued Date", sortValue: (r) => r.loanDate, render: (r) => <span>{formatIsoShort(r.loanDate)}</span> },
-    { key: "total", header: "Total Loan", align: "right", sortValue: (r) => r.totalLoan, render: (r) => <span className="font-mono tabular-nums">{formatCurrency(r.totalLoan)}</span> },
-    { key: "install", header: "Weekly Inst.", align: "right", sortValue: (r) => r.weeklyInstallment, render: (r) => <span className="font-mono tabular-nums">{formatCurrency(r.weeklyInstallment)}</span> },
+    { key: "loanDate", header: "Issued Date", sortValue: (r) => r.loanDate, render: (r) => <span className="num">{formatIsoShort(r.loanDate)}</span> },
+    { key: "total", header: "Total Loan", align: "right", sortValue: (r) => r.totalLoan, render: (r) => <span className="num">{formatCurrency(r.totalLoan)}</span> },
+    { key: "install", header: "Weekly Inst.", align: "right", sortValue: (r) => r.weeklyInstallment, render: (r) => <span className="num">{formatCurrency(r.weeklyInstallment)}</span> },
     {
       key: "progress",
       header: "Repayment Progress",
       sortValue: (r) => r.repaymentPct,
       render: (r) => (
         <div className="min-w-[140px] space-y-1">
-          <div className="flex justify-between text-[11px] font-mono tabular-nums">
+          <div className="num flex justify-between text-[11px]">
             <span>{formatCurrency(r.paidSoFar)}</span>
-            <span>{r.repaymentPct.toFixed(0)}%</span>
+            <span className="text-[var(--ink-muted)]">{r.repaymentPct.toFixed(0)}%</span>
           </div>
           <Progress
             value={Math.min(100, r.repaymentPct)}
@@ -99,7 +100,7 @@ export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: numb
       align: "right",
       sortValue: (r) => r.remainingBalance,
       render: (r) => (
-        <span className={`font-mono font-bold tabular-nums ${r.remainingBalance > 0 ? "text-amber-600 dark:text-amber-300" : "text-emerald-600 dark:text-emerald-400"}`}>
+        <span className={`num font-medium ${r.remainingBalance > 0 ? "text-amber-600 dark:text-amber-300" : "text-emerald-600 dark:text-emerald-400"}`}>
           {formatCurrency(r.remainingBalance)}
         </span>
       )
@@ -128,7 +129,7 @@ export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: numb
         <button
           type="button"
           onClick={() => openDriverProfile(r.driverName)}
-          className="font-semibold text-left hover:text-[#856814] dark:hover:text-[#F0DC82] hover:underline"
+          className="font-medium text-left hover:text-[#D4AF37] hover:underline"
         >
           {r.driverName}
         </button>
@@ -141,7 +142,7 @@ export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: numb
       render: (r) =>
         r.missingStartDate ? (
           <StatusBadge tone="rose">
-            <AlertTriangle className="h-3 w-3" /> Missing Start Date
+            Missing Start Date
           </StatusBadge>
         ) : (
           <span>{formatIsoShort(r.startDate)}</span>
@@ -151,15 +152,15 @@ export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: numb
       key: "slots",
       header: "4-Week Promo Slots",
       render: (r) => (
-        <Group gap={6}>
+        <Group gap={5}>
           {r.payments.map((dt, idx) => (
             <span
               key={idx}
               title={dt ? `Payment ${idx + 1}: ${dt}` : `Payment ${idx + 1}: Unused`}
-              className={`inline-flex h-6 px-2 items-center justify-center rounded-sm text-[11px] font-mono font-semibold border ${
+              className={`num inline-flex h-5 px-1.5 items-center justify-center rounded text-[11px] font-medium border ${
                 dt
-                  ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
-                  : "bg-[var(--surface-inset)] border-[var(--border-subtle)] text-[var(--ink-muted)]"
+                  ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-700 dark:text-emerald-300"
+                  : "bg-[var(--surface-card)] border-[var(--border-subtle)] text-[var(--ink-muted)]"
               }`}
             >
               P{idx + 1}
@@ -184,82 +185,52 @@ export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: numb
       header: "Rate",
       align: "right",
       sortValue: (r) => r.activeRate,
-      render: (r) => <span className="font-mono font-semibold tabular-nums">{r.isTiered ? "80/90%" : formatPercent(r.activeRate, 0)}</span>
+      render: (r) => <span className="num font-medium">{r.isTiered ? "80/90%" : formatPercent(r.activeRate, 0)}</span>
     }
   ];
 
   return (
-    <Stack gap="lg">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          {embedded ? (
-            <h2 className="text-lg font-bold tracking-tight text-[var(--ink-primary)]">
-              Master DB: Loans &amp; Promos
-            </h2>
-          ) : (
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--ink-primary)]">
-              Master DB: Loans &amp; Promos
-            </h1>
-          )}
-          <Text size="xs" c="dimmed" mt={2}>
-            Reference Saturday {formatIsoShort(data.refSaturday)} · 2-Monday promo &amp; loan buffer rules evaluated live.
-          </Text>
-        </div>
-
-        <div className="inline-flex rounded-sm border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-0.5 self-start gap-1">
-          <Button
-            type="button"
-            size="xs"
-            variant={tab === "loans" ? "default" : "subtle"}
-            color="gray"
-            onClick={() => setTab("loans")}
-            styles={
-              tab === "loans"
-                ? {
-                    root: {
-                      backgroundColor: "var(--surface-card)",
-                      borderColor: "var(--border-subtle)",
-                      color: "var(--ink-primary)",
-                      borderBottom: "2px solid #D4AF37",
-                      fontWeight: 600
-                    }
-                  }
-                : { root: { color: "var(--ink-muted)" } }
-            }
-          >
-            Loans Ledger ({data.loans.length})
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            variant={tab === "promos" ? "default" : "subtle"}
-            color="gray"
-            onClick={() => setTab("promos")}
-            styles={
-              tab === "promos"
-                ? {
-                    root: {
-                      backgroundColor: "var(--surface-card)",
-                      borderColor: "var(--border-subtle)",
-                      color: "var(--ink-primary)",
-                      borderBottom: "2px solid #D4AF37",
-                      fontWeight: 600
-                    }
-                  }
-                : { root: { color: "var(--ink-muted)" } }
-            }
-          >
-            Promos &amp; Rates ({data.promos.length})
-          </Button>
-        </div>
-      </div>
+    <div className="flex flex-col">
+      <PageHeader
+        headingLevel={embedded ? 2 : 1}
+        title="Master DB: Loans & Promos"
+        subtitle={`Reference Saturday ${formatIsoShort(data.refSaturday)} · 2-Monday promo & loan buffer rules`}
+        actions={
+          <div className="inline-flex rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] p-0.5 gap-0.5">
+            <button
+              type="button"
+              onClick={() => setTab("loans")}
+              className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+                tab === "loans"
+                  ? "bg-[var(--surface-hover)] text-[var(--ink-primary)] border-b border-[#D4AF37]"
+                  : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              }`}
+            >
+              Loans Ledger ({data.loans.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("promos")}
+              className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+                tab === "promos"
+                  ? "bg-[var(--surface-hover)] text-[var(--ink-primary)] border-b border-[#D4AF37]"
+                  : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              }`}
+            >
+              Promos &amp; Rates ({data.promos.length})
+            </button>
+          </div>
+        }
+      />
 
       {data.promoSummary.missingStartDateCount > 0 && (
-        <Alert color="yellow" variant="light" radius="md" icon={<AlertTriangle className="h-4 w-4" />}>
-          <Text size="xs">
-            <strong>{data.promoSummary.missingStartDateCount} driver(s)</strong> in Master DB lack a Starting Date in Column B (will pause weekly Settings generation until populated).
-          </Text>
-        </Alert>
+        <div className="px-5 sm:px-6 py-2.5 border-b border-[var(--border-subtle)]">
+          <Alert color="yellow" variant="light" radius="sm" icon={<AlertTriangle className="h-4 w-4" />}>
+            <Text size="xs">
+              <strong>{data.promoSummary.missingStartDateCount} driver(s)</strong> in Master DB lack a Starting Date in Column B (will pause weekly Settings generation until populated).
+            </Text>
+          </Alert>
+        </div>
       )}
 
       {tab === "loans" ? (
@@ -287,7 +258,7 @@ export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: numb
                 aria-label="Filter loan status"
                 size="xs"
                 allowDeselect={false}
-                w={140}
+                w={135}
                 value={loanFilter}
                 onChange={(val) => setLoanFilter((val || "all") as "all" | "active" | "paid_off")}
                 data={[
@@ -322,6 +293,6 @@ export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: numb
           />
         </>
       )}
-    </Stack>
+    </div>
   );
 }

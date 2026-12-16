@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { ActionIcon, Alert, Button, Group, Paper, Select, Stack, Table, Text } from "@mantine/core";
+import { ActionIcon, Alert, Button, Group, Select, Table, Text } from "@mantine/core";
 import { ChevronLeft, ChevronRight, Columns3, CreditCard, FileText, Sparkles } from "lucide-react";
 import type { AdvanceRow, DriverPayslipDetail, WeeklyPayrollMeta, WeeklyPayrollResponse, WeeklySettingsRow } from "@shared/types/api";
 import { callPortalApi, getCachedPortalData } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useDriverDrawer } from "../context/DriverDrawerContext";
+import { PageHeader } from "../components/layout/PageHeader";
 import { DataTable, type DataTableColumn } from "../components/ui/DataTable";
 import { MetricStrip } from "../components/ui/MetricStrip";
 import { PageSkeleton } from "../components/ui/Skeleton";
@@ -152,7 +153,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
             e.stopPropagation();
             openDriverProfile(r.driverName);
           }}
-          className="font-semibold text-[var(--ink-primary)] hover:text-[#856814] dark:hover:text-[#F0DC82] hover:underline text-left"
+          className="font-medium text-[var(--ink-primary)] hover:text-[#D4AF37] hover:underline text-left"
         >
           {r.driverName}
         </button>
@@ -164,7 +165,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
       align: "right",
       sortValue: (r) => r.grossFare,
       csvValue: (r) => r.grossFare,
-      render: (r) => <span className="font-mono tabular-nums">{formatCurrency(r.grossFare)}</span>
+      render: (r) => <span className="num">{formatCurrency(r.grossFare)}</span>
     },
     {
       key: "tolls",
@@ -172,7 +173,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
       align: "right",
       sortValue: (r) => r.tolls,
       csvValue: (r) => r.tolls,
-      render: (r) => <span className="font-mono tabular-nums">{formatCurrency(r.tolls)}</span>
+      render: (r) => <span className="num">{formatCurrency(r.tolls)}</span>
     },
     {
       key: "priceNoToll",
@@ -180,7 +181,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
       align: "right",
       sortValue: (r) => r.priceNoToll,
       csvValue: (r) => r.priceNoToll,
-      render: (r) => <span className="font-mono tabular-nums">{formatCurrency(r.priceNoToll)}</span>
+      render: (r) => <span className="num">{formatCurrency(r.priceNoToll)}</span>
     },
     {
       key: "effectiveRate",
@@ -189,8 +190,8 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
       sortValue: (r) => r.effectiveRate,
       csvValue: (r) => formatPercent(r.effectiveRate, 2),
       render: (r) => (
-        <div className="inline-flex items-center gap-1">
-          <span className="font-mono tabular-nums font-medium">{formatPercent(r.effectiveRate, 1)}</span>
+        <div className="inline-flex items-center gap-1.5">
+          <span className="num font-medium">{formatPercent(r.effectiveRate, 1)}</span>
           {r.manualOverridePct !== null && <StatusBadge tone="amber">OVR</StatusBadge>}
         </div>
       )
@@ -201,7 +202,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
       align: "right",
       sortValue: (r) => r.driverTotal,
       csvValue: (r) => r.driverTotal,
-      render: (r) => <span className="font-mono tabular-nums">{formatCurrency(r.driverTotal)}</span>
+      render: (r) => <span className="num">{formatCurrency(r.driverTotal)}</span>
     },
     {
       key: "cashCollected",
@@ -209,7 +210,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
       align: "right",
       sortValue: (r) => r.cashCollected,
       csvValue: (r) => r.cashCollected,
-      render: (r) => <span className="font-mono tabular-nums">{formatCurrency(r.cashCollected)}</span>
+      render: (r) => <span className="num">{formatCurrency(r.cashCollected)}</span>
     },
     {
       key: "creditsDebits",
@@ -217,7 +218,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
       align: "right",
       sortValue: (r) => r.creditsDebits,
       csvValue: (r) => r.creditsDebits,
-      render: (r) => <span className="font-mono tabular-nums">{formatCurrency(r.creditsDebits)}</span>
+      render: (r) => <span className="num">{formatCurrency(r.creditsDebits)}</span>
     },
     {
       key: "refundsAdditions",
@@ -226,7 +227,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
       sortValue: (r) => r.refundsAdditions,
       csvValue: (r) => r.refundsAdditions,
       render: (r) => (
-        <span className={`font-mono tabular-nums ${r.refundsAdditions !== 0 ? "text-amber-600 dark:text-amber-300 font-semibold" : "text-[var(--ink-muted)]"}`}>
+        <span className={`num ${r.refundsAdditions !== 0 ? "text-amber-600 dark:text-amber-300 font-medium" : "text-[var(--ink-muted)]"}`}>
           {formatCurrency(r.refundsAdditions)}
         </span>
       )
@@ -237,7 +238,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
       align: "right",
       sortValue: (r) => r.loanDeduction,
       csvValue: (r) => r.loanDeduction,
-      render: (r) => <span className="font-mono tabular-nums">{formatCurrency(r.loanDeduction)}</span>
+      render: (r) => <span className="num">{formatCurrency(r.loanDeduction)}</span>
     },
     {
       key: "companyFee",
@@ -245,7 +246,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
       align: "right",
       sortValue: (r) => r.companyFee,
       csvValue: (r) => r.companyFee,
-      render: (r) => <span className="font-mono tabular-nums">{formatCurrency(r.companyFee)}</span>
+      render: (r) => <span className="num">{formatCurrency(r.companyFee)}</span>
     },
     {
       key: "promo",
@@ -266,7 +267,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
       sortValue: (r) => r.driverBalance,
       csvValue: (r) => r.driverBalance,
       render: (r) => (
-        <span className="font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+        <span className="num font-medium text-emerald-600 dark:text-emerald-400">
           {formatCurrency(r.driverBalance)}
         </span>
       )
@@ -280,8 +281,8 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
         <Button
           type="button"
           size="xs"
-          variant="light"
-          color="ayoahGold"
+          variant="subtle"
+          color="gray"
           onClick={(e) => {
             e.stopPropagation();
             void openPayslip(r.driverName);
@@ -309,205 +310,169 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
     : allSettingsColumns.filter((c) => compactKeys.has(c.key));
 
   const advanceColumns: DataTableColumn<AdvanceRow>[] = [
-    { key: "driver", header: "Driver Name", sortValue: (r) => r.driverName, render: (r) => <span className="font-semibold">{r.driverName}</span> },
-    { key: "amount", header: "Advance Amount", align: "right", sortValue: (r) => r.amount, render: (r) => <span className="font-mono tabular-nums">{formatCurrency(r.amount)}</span> },
-    { key: "fee", header: "3% Processing Fee", align: "right", sortValue: (r) => r.fee, render: (r) => <span className="font-mono tabular-nums text-amber-600 dark:text-amber-300">{formatCurrency(r.fee)}</span> },
-    { key: "total", header: "Total Deduction", align: "right", sortValue: (r) => r.totalDeduction, render: (r) => <span className="font-mono font-bold tabular-nums">{formatCurrency(r.totalDeduction)}</span> }
+    { key: "driver", header: "Driver Name", sortValue: (r) => r.driverName, render: (r) => <span className="font-medium">{r.driverName}</span> },
+    { key: "amount", header: "Advance Amount", align: "right", sortValue: (r) => r.amount, render: (r) => <span className="num">{formatCurrency(r.amount)}</span> },
+    { key: "fee", header: "3% Processing Fee", align: "right", sortValue: (r) => r.fee, render: (r) => <span className="num text-amber-600 dark:text-amber-300">{formatCurrency(r.fee)}</span> },
+    { key: "total", header: "Total Deduction", align: "right", sortValue: (r) => r.totalDeduction, render: (r) => <span className="num font-semibold">{formatCurrency(r.totalDeduction)}</span> }
   ];
 
   const t = data.settingsTotals;
 
+  const subTabs = (
+    <div className="flex flex-wrap items-center gap-1">
+      <button
+        type="button"
+        onClick={() => setTab("settings")}
+        className={`px-3 py-1 rounded text-xs font-medium transition-colors ${
+          tab === "settings"
+            ? "bg-[var(--surface-hover)] text-[var(--ink-primary)] border-b border-[#D4AF37]"
+            : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+        }`}
+      >
+        Payroll Audit ({data.settingsRows.length})
+      </button>
+      <button
+        type="button"
+        onClick={() => setTab("advances")}
+        className={`px-3 py-1 rounded text-xs font-medium transition-colors ${
+          tab === "advances"
+            ? "bg-[var(--surface-hover)] text-[var(--ink-primary)] border-b border-[#D4AF37]"
+            : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+        }`}
+      >
+        Advances ({data.advances.length})
+      </button>
+      <button
+        type="button"
+        onClick={() => setTab("ledgers")}
+        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded text-xs font-medium transition-colors ${
+          tab === "ledgers"
+            ? "bg-[var(--surface-hover)] text-[var(--ink-primary)] border-b border-[#D4AF37]"
+            : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+        }`}
+      >
+        <CreditCard className="h-3.5 w-3.5" />
+        Loans &amp; Promos
+      </button>
+    </div>
+  );
+
   return (
-    <Stack gap="lg">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--ink-primary)]">
-            Weekly Payroll &amp; Payslips
-          </h1>
-          <Text size="xs" c="dimmed" mt={2}>
-            Driver settlements, advances, loan amortization &amp; promo rates
-          </Text>
-        </div>
-
-        <Group gap="xs" wrap="wrap">
-          {tab !== "ledgers" && latestLiveWeek && !data.week.isLiveEstimate && (
-            <Button
-              type="button"
-              size="xs"
-              variant="light"
-              color="ayoahGold"
-              onClick={() => setSelectedWeek(latestLiveWeek.weekKey)}
-              leftSection={<Sparkles className="h-3.5 w-3.5" />}
-            >
-              Live Current Week
-            </Button>
-          )}
-
-          {tab !== "ledgers" && (
-            <Paper
-              withBorder
-              radius="sm"
-              p={4}
-              style={{ backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" }}
-            >
-              <Group gap={6} wrap="wrap">
-                {monthGroups.length > 1 && (
-                  <Select
-                    aria-label="Select Payroll Month"
-                    size="xs"
-                    allowDeselect={false}
-                    searchable
-                    w={140}
-                    value={activeMonthBucket}
-                    onChange={(val) => {
-                      if (!val) return;
-                      const chosenGroup = monthGroups.find((g) => g.monthKey === val);
-                      if (chosenGroup?.weeks[0]) {
-                        setSelectedWeek(chosenGroup.weeks[0].weekKey);
-                      }
-                    }}
-                    data={monthGroups.map((g) => ({ value: g.monthKey, label: g.monthLabel }))}
-                  />
-                )}
-
-                <ActionIcon
+    <div className="flex flex-col">
+      <PageHeader
+        title="Weekly Payroll & Payslips"
+        subtitle="Driver settlements, advances, loan amortization & promo rates"
+        subBar={subTabs}
+        actions={
+          tab !== "ledgers" ? (
+            <Group gap={6} wrap="wrap">
+              {latestLiveWeek && !data.week.isLiveEstimate && (
+                <Button
                   type="button"
-                  size="sm"
-                  variant="default"
-                  aria-label="Previous Payroll Week"
-                  disabled={!canGoOlder}
-                  onClick={() => {
-                    if (canGoOlder) setSelectedWeek(sortedWeeks[activeWeekIndex + 1].weekKey);
-                  }}
-                  title="Older week"
+                  size="xs"
+                  variant="subtle"
+                  color="ayoahGold"
+                  onClick={() => setSelectedWeek(latestLiveWeek.weekKey)}
+                  leftSection={<Sparkles className="h-3.5 w-3.5" />}
                 >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                </ActionIcon>
+                  Live Current Week
+                </Button>
+              )}
 
+              {monthGroups.length > 1 && (
                 <Select
-                  aria-label="Select Payroll Week"
+                  aria-label="Select Payroll Month"
                   size="xs"
                   allowDeselect={false}
                   searchable
-                  w={215}
-                  value={activeWeekKey}
+                  w={125}
+                  value={activeMonthBucket}
                   onChange={(val) => {
-                    if (val) setSelectedWeek(val);
+                    if (!val) return;
+                    const chosenGroup = monthGroups.find((g) => g.monthKey === val);
+                    if (chosenGroup?.weeks[0]) {
+                      setSelectedWeek(chosenGroup.weeks[0].weekKey);
+                    }
                   }}
-                  data={weeksInSelectedMonth.map((w) => ({
-                    value: w.weekKey,
-                    label: formatWeekDisplayLabel(w)
-                  }))}
+                  data={monthGroups.map((g) => ({ value: g.monthKey, label: g.monthLabel }))}
                 />
+              )}
 
-                <ActionIcon
-                  type="button"
-                  size="sm"
-                  variant="default"
-                  aria-label="Next Payroll Week"
-                  disabled={!canGoNewer}
-                  onClick={() => {
-                    if (canGoNewer) setSelectedWeek(sortedWeeks[activeWeekIndex - 1].weekKey);
-                  }}
-                  title="Newer week"
-                >
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </ActionIcon>
-              </Group>
-            </Paper>
-          )}
+              <ActionIcon
+                type="button"
+                size="sm"
+                variant="subtle"
+                color="gray"
+                aria-label="Previous Payroll Week"
+                disabled={!canGoOlder}
+                onClick={() => {
+                  if (canGoOlder) setSelectedWeek(sortedWeeks[activeWeekIndex + 1].weekKey);
+                }}
+                title="Older week"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </ActionIcon>
 
-          <div className="flex flex-wrap items-center gap-1 rounded-sm border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-0.5">
-            <Button
-              type="button"
-              size="xs"
-              variant={tab === "settings" ? "default" : "subtle"}
-              color="gray"
-              onClick={() => setTab("settings")}
-              styles={
-                tab === "settings"
-                  ? {
-                      root: {
-                        backgroundColor: "var(--surface-card)",
-                        borderColor: "var(--border-subtle)",
-                        color: "var(--ink-primary)",
-                        borderBottom: "2px solid #D4AF37",
-                        fontWeight: 600
-                      }
-                    }
-                  : { root: { color: "var(--ink-muted)" } }
-              }
-            >
-              Payroll Audit ({data.settingsRows.length})
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              variant={tab === "advances" ? "default" : "subtle"}
-              color="gray"
-              onClick={() => setTab("advances")}
-              styles={
-                tab === "advances"
-                  ? {
-                      root: {
-                        backgroundColor: "var(--surface-card)",
-                        borderColor: "var(--border-subtle)",
-                        color: "var(--ink-primary)",
-                        borderBottom: "2px solid #D4AF37",
-                        fontWeight: 600
-                      }
-                    }
-                  : { root: { color: "var(--ink-muted)" } }
-              }
-            >
-              Advances ({data.advances.length})
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              variant={tab === "ledgers" ? "default" : "subtle"}
-              color="gray"
-              onClick={() => setTab("ledgers")}
-              leftSection={<CreditCard className="h-3.5 w-3.5" />}
-              styles={
-                tab === "ledgers"
-                  ? {
-                      root: {
-                        backgroundColor: "var(--surface-card)",
-                        borderColor: "var(--border-subtle)",
-                        color: "var(--ink-primary)",
-                        borderBottom: "2px solid #D4AF37",
-                        fontWeight: 600
-                      }
-                    }
-                  : { root: { color: "var(--ink-muted)" } }
-              }
-            >
-              Loans &amp; Promos
-            </Button>
-          </div>
-        </Group>
-      </div>
+              <Select
+                aria-label="Select Payroll Week"
+                size="xs"
+                allowDeselect={false}
+                searchable
+                w={190}
+                value={activeWeekKey}
+                onChange={(val) => {
+                  if (val) setSelectedWeek(val);
+                }}
+                data={weeksInSelectedMonth.map((w) => ({
+                  value: w.weekKey,
+                  label: formatWeekDisplayLabel(w)
+                }))}
+              />
 
-      {error && <ErrorBanner message={error} onRetry={() => load(selectedWeek || undefined)} />}
+              <ActionIcon
+                type="button"
+                size="sm"
+                variant="subtle"
+                color="gray"
+                aria-label="Next Payroll Week"
+                disabled={!canGoNewer}
+                onClick={() => {
+                  if (canGoNewer) setSelectedWeek(sortedWeeks[activeWeekIndex - 1].weekKey);
+                }}
+                title="Newer week"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </ActionIcon>
+            </Group>
+          ) : undefined
+        }
+      />
+
+      {error && (
+        <div className="px-6 py-3 border-b border-[var(--border-subtle)]">
+          <ErrorBanner message={error} onRetry={() => load(selectedWeek || undefined)} />
+        </div>
+      )}
 
       {tab === "ledgers" ? (
         <LedgersPage refreshKey={refreshKey} embedded />
       ) : (
         <>
           {data.week.isLiveEstimate && (
-            <Alert color="ayoahGold" variant="light" radius="md" icon={<Sparkles className="h-4 w-4" />}>
-              <Text size="xs">
-                <strong>LIVE ESTIMATE · FROM DAILY BALANCE:</strong> Calculated from active Daily Balance shifts + Master DB rates and eligible loan installments. Cash advances, manual overrides, and refunds from a finalized Saturday sheet are not yet locked.
-              </Text>
-            </Alert>
+            <div className="px-5 sm:px-6 py-2.5 border-b border-[var(--border-subtle)]">
+              <Alert color="ayoahGold" variant="light" radius="sm" icon={<Sparkles className="h-4 w-4" />}>
+                <Text size="xs">
+                  <strong>LIVE ESTIMATE · FROM DAILY BALANCE:</strong> Calculated from active Daily Balance shifts + Master DB rates and eligible loan installments. Cash advances, manual overrides, and refunds from a finalized Saturday sheet are not yet locked.
+                </Text>
+              </Alert>
+            </div>
           )}
 
           <MetricStrip
             columns={4}
             items={[
               { label: "Total Driver Payout", value: formatCurrency(t.driverBalance), sublabel: `${data.settingsRows.length} drivers`, accent: true },
-              { label: "Company Fee", value: formatCurrency(t.companyFee), sublabel: `Weighted rate ${formatPercent(t.weightedRate, 1)}`, accent: true },
+              { label: "Company Fee", value: formatCurrency(t.companyFee), sublabel: `Weighted rate ${formatPercent(t.weightedRate, 1)}` },
               { label: "Loan Deductions", value: formatCurrency(t.loanDeduction), sublabel: `${t.overrideCount} manual rate override(s)` },
               { label: "Advances + 3% Fee", value: formatCurrency(data.advancesTotals.totalDeduction), sublabel: `Fee: ${formatCurrency(data.advancesTotals.fee)}` }
             ]}
@@ -528,18 +493,18 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
                 <Button
                   type="button"
                   size="xs"
-                  variant={showAllColumns ? "light" : "default"}
-                  color={showAllColumns ? "ayoahGold" : "gray"}
+                  variant={showAllColumns ? "default" : "subtle"}
+                  color="gray"
                   onClick={() => setShowAllColumns((v) => !v)}
-                  leftSection={<Columns3 className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />}
+                  leftSection={<Columns3 className="h-3.5 w-3.5" />}
                 >
                   {showAllColumns ? "Compact (8 cols)" : "Full Audit (14 cols)"}
                 </Button>
               }
               footerRow={
                 showAllColumns ? (
-                  <Table.Tr className="font-mono text-xs tabular-nums">
-                    <Table.Td className="font-sans font-bold sticky left-0 z-10 bg-[var(--surface-inset)] border-r border-[var(--border-subtle)]">Total</Table.Td>
+                  <Table.Tr className="num text-xs">
+                    <Table.Td className="font-semibold sticky left-0 z-10 bg-[var(--surface-card)] border-r border-[var(--border-subtle)]">Total</Table.Td>
                     <Table.Td ta="right">{formatCurrency(t.grossFare)}</Table.Td>
                     <Table.Td ta="right">{formatCurrency(t.tolls)}</Table.Td>
                     <Table.Td ta="right">{formatCurrency(t.priceNoToll)}</Table.Td>
@@ -551,23 +516,23 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
                     <Table.Td ta="right">{formatCurrency(t.loanDeduction)}</Table.Td>
                     <Table.Td ta="right">{formatCurrency(t.companyFee)}</Table.Td>
                     <Table.Td />
-                    <Table.Td ta="right" className="text-emerald-600 dark:text-emerald-400 font-bold sticky right-[86px] z-10 bg-[var(--surface-inset)] border-l border-[var(--border-subtle)]">
+                    <Table.Td ta="right" className="text-emerald-600 dark:text-emerald-400 font-semibold sticky right-[86px] z-10 bg-[var(--surface-card)] border-l border-[var(--border-subtle)]">
                       {formatCurrency(t.driverBalance)}
                     </Table.Td>
-                    <Table.Td className="sticky right-0 z-10 bg-[var(--surface-inset)] border-l border-[var(--border-subtle)]" />
+                    <Table.Td className="sticky right-0 z-10 bg-[var(--surface-card)] border-l border-[var(--border-subtle)]" />
                   </Table.Tr>
                 ) : (
-                  <Table.Tr className="font-mono text-xs tabular-nums">
-                    <Table.Td className="font-sans font-bold">Total</Table.Td>
+                  <Table.Tr className="num text-xs">
+                    <Table.Td className="font-semibold pl-5 sm:pl-6">Total</Table.Td>
                     <Table.Td ta="right">{formatCurrency(t.grossFare)}</Table.Td>
                     <Table.Td ta="center">{formatPercent(t.weightedRate, 2)}</Table.Td>
                     <Table.Td ta="right">{formatCurrency(t.cashCollected)}</Table.Td>
                     <Table.Td ta="right">{formatCurrency(t.loanDeduction)}</Table.Td>
                     <Table.Td ta="right">{formatCurrency(t.companyFee)}</Table.Td>
-                    <Table.Td ta="right" className="text-emerald-600 dark:text-emerald-400 font-bold">
+                    <Table.Td ta="right" className="text-emerald-600 dark:text-emerald-400 font-semibold">
                       {formatCurrency(t.driverBalance)}
                     </Table.Td>
-                    <Table.Td />
+                    <Table.Td className="pr-5 sm:pr-6" />
                   </Table.Tr>
                 )
               }
@@ -593,6 +558,6 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
           setPayslipLoading(false);
         }}
       />
-    </Stack>
+    </div>
   );
 }

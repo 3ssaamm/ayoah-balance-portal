@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ActionIcon, Group, Paper, Popover, Text } from "@mantine/core";
+import { ActionIcon, Group, Popover, Text } from "@mantine/core";
 import { ArrowDownRight, ArrowUpRight, Info } from "lucide-react";
 
 export interface MetricStripItem {
@@ -25,13 +25,13 @@ function MetricCell({ item }: { item: MetricStripItem }) {
 
   return (
     <div
-      className="px-4 py-3.5 flex flex-col justify-between gap-1.5"
-      style={{ backgroundColor: "var(--surface-card)" }}
+      className="px-5 sm:px-6 py-3.5 flex flex-col justify-start gap-1"
+      style={{ backgroundColor: "var(--bg-canvas)" }}
     >
       <Group justify="space-between" align="center" gap={6} wrap="nowrap">
-        <Text size="11px" fw={500} c="dimmed" truncate>
+        <span className="text-[11px] font-medium text-[var(--ink-muted)] truncate">
           {item.label}
-        </Text>
+        </span>
         {item.info && (
           <Popover
             opened={infoOpen}
@@ -56,7 +56,7 @@ function MetricCell({ item }: { item: MetricStripItem }) {
                   setInfoOpen((v) => !v);
                 }}
               >
-                <Info className="h-3.5 w-3.5" />
+                <Info className="h-3 w-3" />
               </ActionIcon>
             </Popover.Target>
             <Popover.Dropdown
@@ -73,17 +73,17 @@ function MetricCell({ item }: { item: MetricStripItem }) {
         )}
       </Group>
 
-      <Group justify="space-between" align="baseline" gap="xs" wrap="wrap">
+      <div className="flex items-baseline gap-2 flex-wrap">
         <span
-          className={`font-mono text-lg sm:text-xl font-semibold tracking-tight tabular-nums ${
-            item.accent ? "text-[#856814] dark:text-[#F0DC82]" : "text-[var(--ink-primary)]"
+          className={`num text-[21px] font-medium tracking-tight leading-snug ${
+            item.accent ? "text-[#856814] dark:text-[#E5C558]" : "text-[var(--ink-primary)]"
           }`}
         >
           {item.value}
         </span>
         {hasDelta && (
           <span
-            className={`inline-flex items-center gap-0.5 text-[11px] font-medium tabular-nums ${
+            className={`num inline-flex items-center gap-0.5 text-[11px] font-medium ${
               isPositive ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
             }`}
           >
@@ -91,12 +91,12 @@ function MetricCell({ item }: { item: MetricStripItem }) {
             {Math.abs(item.deltaPct!).toFixed(1)}%
           </span>
         )}
-      </Group>
+      </div>
 
       {item.sublabel && (
-        <Text size="11px" c="dimmed" lh={1.3} truncate>
+        <span className="text-[11px] text-[var(--ink-muted)] leading-tight truncate">
           {item.sublabel}
-        </Text>
+        </span>
       )}
     </div>
   );
@@ -110,21 +110,15 @@ export function MetricStrip({
   columns?: 2 | 3 | 4 | 6;
 }) {
   return (
-    <Paper
-      withBorder
-      radius="md"
-      p={0}
-      style={{
-        backgroundColor: "var(--border-subtle)",
-        borderColor: "var(--border-subtle)",
-        overflow: "hidden"
-      }}
+    <div
+      className="border-b border-[var(--border-subtle)]"
+      style={{ backgroundColor: "var(--border-subtle)" }}
     >
       <div className={`grid ${GRID_COLS_CLASS[columns]} gap-[1px]`}>
         {items.map((item) => (
           <MetricCell key={item.label} item={item} />
         ))}
       </div>
-    </Paper>
+    </div>
   );
 }
