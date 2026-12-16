@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ActionIcon, Button, Group, Paper, Progress, Select, SimpleGrid, Stack, Text } from "@mantine/core";
 import { Award, ChevronLeft, ChevronRight, CreditCard, Printer } from "lucide-react";
 import type { DriverMyPayslipsResponse } from "@shared/types/api";
 import { callPortalApi, getCachedPortalData } from "../api/client";
@@ -68,187 +69,233 @@ export function MyPayslipsPage({ refreshKey }: { refreshKey: number }) {
   const promo = data?.promo || null;
 
   return (
-    <div className="space-y-6">
+    <Stack gap="lg">
       <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--ink-primary)]">
             My Weekly Payslips
           </h1>
-          <p className="text-xs sm:text-sm text-[var(--ink-muted)] mt-0.5">
+          <Text size="xs" c="dimmed" mt={2}>
             Personal earnings, loan progress &amp; rate status for {data?.driverName || user?.driverName || user?.displayName}
-          </p>
+          </Text>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-1">
-            <button
-              type="button"
-              aria-label="Previous Pay Period"
-              disabled={!canGoOlder}
-              onClick={() => {
-                if (canGoOlder) setSelectedWeek(sortedWeeks[activeIdx + 1].weekKey);
-              }}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--ink-primary)] disabled:opacity-40"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <select
-              aria-label="Select pay period"
-              value={activeWeekKey}
-              onChange={(e) => setSelectedWeek(e.target.value)}
-              className="rounded-lg bg-transparent px-2.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)] min-h-[34px]"
-            >
-              {sortedWeeks.map((w) => (
-                <option key={w.weekKey} value={w.weekKey}>
-                  {formatWeekDisplayLabel(w)}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              aria-label="Next Pay Period"
-              disabled={!canGoNewer}
-              onClick={() => {
-                if (canGoNewer) setSelectedWeek(sortedWeeks[activeIdx - 1].weekKey);
-              }}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--ink-primary)] disabled:opacity-40"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
+        <Group gap="xs" wrap="wrap">
+          <Paper
+            withBorder
+            radius="sm"
+            p={4}
+            style={{ backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" }}
+          >
+            <Group gap={6} wrap="nowrap">
+              <ActionIcon
+                type="button"
+                size="sm"
+                variant="default"
+                aria-label="Previous Pay Period"
+                disabled={!canGoOlder}
+                onClick={() => {
+                  if (canGoOlder) setSelectedWeek(sortedWeeks[activeIdx + 1].weekKey);
+                }}
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </ActionIcon>
+              <Select
+                aria-label="Select pay period"
+                size="xs"
+                allowDeselect={false}
+                searchable
+                w={210}
+                value={activeWeekKey}
+                onChange={(val) => {
+                  if (val) setSelectedWeek(val);
+                }}
+                data={sortedWeeks.map((w) => ({ value: w.weekKey, label: formatWeekDisplayLabel(w) }))}
+              />
+              <ActionIcon
+                type="button"
+                size="sm"
+                variant="default"
+                aria-label="Next Pay Period"
+                disabled={!canGoNewer}
+                onClick={() => {
+                  if (canGoNewer) setSelectedWeek(sortedWeeks[activeIdx - 1].weekKey);
+                }}
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </ActionIcon>
+            </Group>
+          </Paper>
 
           {data?.selectedPayslip && (
-            <button
+            <Button
               type="button"
+              size="xs"
+              color="ayoahGold"
+              c="#171C24"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#D4AF37] hover:bg-[#E5C558] px-4 py-2 text-xs font-semibold text-[#2C333B] min-h-[40px]"
+              leftSection={<Printer className="h-3.5 w-3.5" />}
             >
-              <Printer className="h-4 w-4" />
               Print / Save PDF
-            </button>
+            </Button>
           )}
-        </div>
+        </Group>
       </div>
 
       {error && <ErrorBanner message={error} onRetry={() => load(selectedWeek)} />}
 
-      {/* Driver-Scoped Active Loan & 95% Promo Cards */}
-      <div className="no-print grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="portal-card p-4 sm:p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-              <CreditCard className="h-4 w-4 text-[#D4AF37]" />
-              My Active Loan
-            </div>
-            <StatusBadge tone={activeLoans.length > 0 ? "amber" : "emerald"}>
-              {activeLoans.length > 0 ? `${activeLoans.length} Active` : "Paid / Clear"}
-            </StatusBadge>
-          </div>
-
-          {activeLoans.length === 0 ? (
-            <p className="text-xs text-[var(--ink-muted)]">
-              You currently have no active loan balance or weekly installment deductions.
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {activeLoans.map((loan) => (
-                <div key={loan.loanId} className="portal-inset rounded-xl p-3 space-y-2 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[var(--ink-primary)]">
-                      Loan {formatCurrency(loan.totalLoan)} ({formatIsoShort(loan.loanDate)})
-                    </span>
-                    <span className="font-mono font-bold text-amber-600 dark:text-amber-300 tabular-nums">
-                      {formatCurrency(loan.remainingBalance)} remaining
-                    </span>
-                  </div>
-                  <div className="h-2 w-full rounded-full bg-[var(--surface-card)] overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-[#D4AF37]"
-                      style={{ width: `${Math.min(100, loan.repaymentPct)}%` }}
-                    />
-                  </div>
-                  <div className="flex justify-between text-[11px] text-[var(--ink-muted)]">
-                    <span>Paid: {formatCurrency(loan.paidSoFar)} ({loan.repaymentPct.toFixed(0)}%)</span>
-                    <span>Weekly Installment: {formatCurrency(loan.weeklyInstallment)}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="portal-card p-4 sm:p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-              <Award className="h-4 w-4 text-[#D4AF37]" />
-              My Payout Rate &amp; 95% Promo Status
-            </div>
-            {promo && (
-              <StatusBadge
-                tone={
-                  promo.promoStatus === "ACTIVE_PROMO_95"
-                    ? "emerald"
-                    : promo.promoStatus === "TIERED_80_90"
-                    ? "blue"
-                    : "slate"
-                }
-              >
-                {promo.isTiered
-                  ? "Tiered 80/90%"
-                  : promo.promoStatus === "ACTIVE_PROMO_95"
-                  ? `95% Promo (${promo.paymentsUsed}/4)`
-                  : `Standard ${formatPercent(promo.activeRate, 0)}`}
+      <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md" className="no-print">
+        <Paper
+          withBorder
+          radius="md"
+          p="md"
+          style={{ backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" }}
+        >
+          <Stack gap="sm">
+            <Group justify="space-between" gap="xs">
+              <Group gap={6}>
+                <CreditCard className="h-4 w-4 text-[#D4AF37]" />
+                <Text size="xs" fw={600} tt="uppercase" c="dimmed">
+                  My Active Loan
+                </Text>
+              </Group>
+              <StatusBadge tone={activeLoans.length > 0 ? "amber" : "emerald"}>
+                {activeLoans.length > 0 ? `${activeLoans.length} Active` : "Paid / Clear"}
               </StatusBadge>
+            </Group>
+
+            {activeLoans.length === 0 ? (
+              <Text size="xs" c="dimmed">
+                You currently have no active loan balance or weekly installment deductions.
+              </Text>
+            ) : (
+              <Stack gap="xs">
+                {activeLoans.map((loan) => (
+                  <Paper
+                    key={loan.loanId}
+                    withBorder
+                    radius="sm"
+                    p="xs"
+                    style={{ backgroundColor: "var(--surface-inset)", borderColor: "var(--border-subtle)" }}
+                  >
+                    <Stack gap={6}>
+                      <Group justify="space-between" gap="xs">
+                        <Text size="xs" fw={600} c="var(--ink-primary)">
+                          Loan {formatCurrency(loan.totalLoan)} ({formatIsoShort(loan.loanDate)})
+                        </Text>
+                        <span className="font-mono text-xs font-bold text-amber-600 dark:text-amber-300 tabular-nums">
+                          {formatCurrency(loan.remainingBalance)} remaining
+                        </span>
+                      </Group>
+                      <Progress value={Math.min(100, loan.repaymentPct)} color="ayoahGold" size="xs" radius="sm" />
+                      <Group justify="space-between" fz={11} c="dimmed">
+                        <span>Paid: {formatCurrency(loan.paidSoFar)} ({loan.repaymentPct.toFixed(0)}%)</span>
+                        <span>Weekly Installment: {formatCurrency(loan.weeklyInstallment)}</span>
+                      </Group>
+                    </Stack>
+                  </Paper>
+                ))}
+              </Stack>
             )}
-          </div>
+          </Stack>
+        </Paper>
 
-          {promo ? (
-            <div className="portal-inset rounded-xl p-3 space-y-2.5 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[var(--ink-muted)]">Start Date</span>
-                <span className="font-semibold text-[var(--ink-primary)]">
-                  {promo.startDate ? formatIsoShort(promo.startDate) : "Pending"}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[var(--ink-muted)]">4-Week 95% Promo Slots</span>
-                <div className="flex items-center gap-1.5">
-                  {promo.payments.map((dt, idx) => (
-                    <span
-                      key={idx}
-                      title={dt ? `Week ${idx + 1}: ${dt}` : `Week ${idx + 1}: Available`}
-                      className={`inline-flex h-6 px-2 items-center justify-center rounded-md text-[11px] font-mono font-semibold border ${
-                        dt
-                          ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
-                          : "bg-[var(--surface-card)] border-[var(--border-subtle)] text-[var(--ink-muted)]"
-                      }`}
-                    >
-                      P{idx + 1}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
-          ) : (
-            <p className="text-xs text-[var(--ink-muted)]">
-              Current payout rate:{" "}
-              <strong className="text-[var(--ink-primary)]">
-                {data?.selectedPayslip ? formatPercent(data.selectedPayslip.activeRate, 1) : "Standard"}
-              </strong>
-            </p>
-          )}
-        </div>
-      </div>
+        <Paper
+          withBorder
+          radius="md"
+          p="md"
+          style={{ backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" }}
+        >
+          <Stack gap="sm">
+            <Group justify="space-between" gap="xs">
+              <Group gap={6}>
+                <Award className="h-4 w-4 text-[#D4AF37]" />
+                <Text size="xs" fw={600} tt="uppercase" c="dimmed">
+                  My Payout Rate &amp; 95% Promo Status
+                </Text>
+              </Group>
+              {promo && (
+                <StatusBadge
+                  tone={
+                    promo.promoStatus === "ACTIVE_PROMO_95"
+                      ? "emerald"
+                      : promo.promoStatus === "TIERED_80_90"
+                      ? "blue"
+                      : "slate"
+                  }
+                >
+                  {promo.isTiered
+                    ? "Tiered 80/90%"
+                    : promo.promoStatus === "ACTIVE_PROMO_95"
+                    ? `95% Promo (${promo.paymentsUsed}/4)`
+                    : `Standard ${formatPercent(promo.activeRate, 0)}`}
+                </StatusBadge>
+              )}
+            </Group>
 
-      <div className="portal-card overflow-hidden">
+            {promo ? (
+              <Paper
+                withBorder
+                radius="sm"
+                p="xs"
+                style={{ backgroundColor: "var(--surface-inset)", borderColor: "var(--border-subtle)" }}
+              >
+                <Stack gap="xs">
+                  <Group justify="space-between" gap="xs">
+                    <Text size="xs" c="dimmed">Start Date</Text>
+                    <Text size="xs" fw={600} c="var(--ink-primary)">
+                      {promo.startDate ? formatIsoShort(promo.startDate) : "Pending"}
+                    </Text>
+                  </Group>
+                  <Group justify="space-between" gap="xs">
+                    <Text size="xs" c="dimmed">4-Week 95% Promo Slots</Text>
+                    <Group gap={6}>
+                      {promo.payments.map((dt, idx) => (
+                        <span
+                          key={idx}
+                          title={dt ? `Week ${idx + 1}: ${dt}` : `Week ${idx + 1}: Available`}
+                          className={`inline-flex h-6 px-2 items-center justify-center rounded-sm text-[11px] font-mono font-semibold border ${
+                            dt
+                              ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
+                              : "bg-[var(--surface-card)] border-[var(--border-subtle)] text-[var(--ink-muted)]"
+                          }`}
+                        >
+                          P{idx + 1}
+                        </span>
+                      ))}
+                    </Group>
+                  </Group>
+                </Stack>
+              </Paper>
+            ) : (
+              <Text size="xs" c="dimmed">
+                Current payout rate:{" "}
+                <strong className="text-[var(--ink-primary)]">
+                  {data?.selectedPayslip ? formatPercent(data.selectedPayslip.activeRate, 1) : "Standard"}
+                </strong>
+              </Text>
+            )}
+          </Stack>
+        </Paper>
+      </SimpleGrid>
+
+      <Paper
+        withBorder
+        radius="md"
+        style={{
+          backgroundColor: "var(--surface-card)",
+          borderColor: "var(--border-subtle)",
+          overflow: "hidden"
+        }}
+      >
         {data?.selectedPayslip ? (
           <DriverPayslipBody payslip={data.selectedPayslip} />
         ) : (
-          <div className="p-8 text-center text-sm text-[var(--ink-muted)]">
+          <Text size="sm" c="dimmed" ta="center" p="xl">
             No synced weekly statements found yet for your driver profile.
-          </div>
+          </Text>
         )}
-      </div>
-    </div>
+      </Paper>
+    </Stack>
   );
 }

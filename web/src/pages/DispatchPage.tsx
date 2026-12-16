@@ -1,4 +1,5 @@
 import { useSearchParams } from "react-router-dom";
+import { Button, Stack } from "@mantine/core";
 import { Coins, Gauge } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { DispatchPayrollPage } from "./DispatchPayrollPage";
@@ -23,34 +24,56 @@ export function DispatchPage({ refreshKey }: { refreshKey: number }) {
   };
 
   return (
-    <div className="space-y-5">
+    <Stack gap="md">
       {canViewPayroll && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
-          <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-1">
-            <button
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
+          <div className="inline-flex rounded-sm border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-0.5 gap-1">
+            <Button
               type="button"
+              size="xs"
+              variant={activeTab === "payroll" ? "default" : "subtle"}
+              color="gray"
               onClick={() => handleSelectTab("payroll")}
-              className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold min-h-[38px] transition-colors ${
+              leftSection={<Coins className="h-3.5 w-3.5" />}
+              styles={
                 activeTab === "payroll"
-                  ? "bg-[#D4AF37] text-[#2C333B] shadow-xs"
-                  : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-              }`}
+                  ? {
+                      root: {
+                        backgroundColor: "var(--surface-card)",
+                        borderColor: "var(--border-subtle)",
+                        color: "var(--ink-primary)",
+                        borderBottom: "2px solid #D4AF37",
+                        fontWeight: 600
+                      }
+                    }
+                  : { root: { color: "var(--ink-muted)" } }
+              }
             >
-              <Coins className="h-3.5 w-3.5" />
               Payroll &amp; Bonus
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              size="xs"
+              variant={activeTab === "efficiency" ? "default" : "subtle"}
+              color="gray"
               onClick={() => handleSelectTab("efficiency")}
-              className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold min-h-[38px] transition-colors ${
+              leftSection={<Gauge className="h-3.5 w-3.5" />}
+              styles={
                 activeTab === "efficiency"
-                  ? "bg-[#D4AF37] text-[#2C333B] shadow-xs"
-                  : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-              }`}
+                  ? {
+                      root: {
+                        backgroundColor: "var(--surface-card)",
+                        borderColor: "var(--border-subtle)",
+                        color: "var(--ink-primary)",
+                        borderBottom: "2px solid #D4AF37",
+                        fontWeight: 600
+                      }
+                    }
+                  : { root: { color: "var(--ink-muted)" } }
+              }
             >
-              <Gauge className="h-3.5 w-3.5" />
               Efficiency
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -60,6 +83,6 @@ export function DispatchPage({ refreshKey }: { refreshKey: number }) {
       ) : (
         <DispatchEfficiencyPage refreshKey={refreshKey} />
       )}
-    </div>
+    </Stack>
   );
 }

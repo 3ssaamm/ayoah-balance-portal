@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Alert, Button, Group, Progress, Select, Stack, Text } from "@mantine/core";
 import { AlertTriangle } from "lucide-react";
 import type { DriverPromoRecord, LoanRecord, LoansAndPromosResponse } from "@shared/types/api";
 import { callPortalApi, getCachedPortalData } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useDriverDrawer } from "../context/DriverDrawerContext";
 import { DataTable, type DataTableColumn } from "../components/ui/DataTable";
-import { KpiCard } from "../components/ui/KpiCard";
+import { MetricStrip } from "../components/ui/MetricStrip";
 import { PageSkeleton } from "../components/ui/Skeleton";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { StatusBadge } from "../components/ui/StatusBadge";
@@ -83,12 +84,12 @@ export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: numb
             <span>{formatCurrency(r.paidSoFar)}</span>
             <span>{r.repaymentPct.toFixed(0)}%</span>
           </div>
-          <div className="h-2 w-full rounded-full bg-[var(--surface-inset)] overflow-hidden">
-            <div
-              className={`h-full rounded-full ${r.status === "paid_off" ? "bg-emerald-500" : "bg-[#D4AF37]"}`}
-              style={{ width: `${Math.min(100, r.repaymentPct)}%` }}
-            />
-          </div>
+          <Progress
+            value={Math.min(100, r.repaymentPct)}
+            color={r.status === "paid_off" ? "teal" : "ayoahGold"}
+            size="xs"
+            radius="sm"
+          />
         </div>
       )
     },
@@ -150,12 +151,12 @@ export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: numb
       key: "slots",
       header: "4-Week Promo Slots",
       render: (r) => (
-        <div className="flex items-center gap-1.5">
+        <Group gap={6}>
           {r.payments.map((dt, idx) => (
             <span
               key={idx}
               title={dt ? `Payment ${idx + 1}: ${dt}` : `Payment ${idx + 1}: Unused`}
-              className={`inline-flex h-6 px-2 items-center justify-center rounded-md text-[11px] font-mono font-semibold border ${
+              className={`inline-flex h-6 px-2 items-center justify-center rounded-sm text-[11px] font-mono font-semibold border ${
                 dt
                   ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
                   : "bg-[var(--surface-inset)] border-[var(--border-subtle)] text-[var(--ink-muted)]"
@@ -164,7 +165,7 @@ export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: numb
               P{idx + 1}
             </span>
           ))}
-        </div>
+        </Group>
       )
     },
     {
@@ -188,7 +189,7 @@ export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: numb
   ];
 
   return (
-    <div className="space-y-6">
+    <Stack gap="lg">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           {embedded ? (
@@ -200,50 +201,78 @@ export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: numb
               Master DB: Loans &amp; Promos
             </h1>
           )}
-          <p className="text-xs sm:text-sm text-[var(--ink-muted)] mt-0.5">
+          <Text size="xs" c="dimmed" mt={2}>
             Reference Saturday {formatIsoShort(data.refSaturday)} · 2-Monday promo &amp; loan buffer rules evaluated live.
-          </p>
+          </Text>
         </div>
 
-        <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-0.5 self-start">
-          <button
+        <div className="inline-flex rounded-sm border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-0.5 self-start gap-1">
+          <Button
             type="button"
+            size="xs"
+            variant={tab === "loans" ? "default" : "subtle"}
+            color="gray"
             onClick={() => setTab("loans")}
-            className={`rounded-lg px-3.5 py-2 text-xs font-semibold min-h-[38px] transition-colors ${
-              tab === "loans" ? "bg-[#D4AF37] text-[#2C333B]" : "text-[var(--ink-muted)]"
-            }`}
+            styles={
+              tab === "loans"
+                ? {
+                    root: {
+                      backgroundColor: "var(--surface-card)",
+                      borderColor: "var(--border-subtle)",
+                      color: "var(--ink-primary)",
+                      borderBottom: "2px solid #D4AF37",
+                      fontWeight: 600
+                    }
+                  }
+                : { root: { color: "var(--ink-muted)" } }
+            }
           >
             Loans Ledger ({data.loans.length})
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            size="xs"
+            variant={tab === "promos" ? "default" : "subtle"}
+            color="gray"
             onClick={() => setTab("promos")}
-            className={`rounded-lg px-3.5 py-2 text-xs font-semibold min-h-[38px] transition-colors ${
-              tab === "promos" ? "bg-[#D4AF37] text-[#2C333B]" : "text-[var(--ink-muted)]"
-            }`}
+            styles={
+              tab === "promos"
+                ? {
+                    root: {
+                      backgroundColor: "var(--surface-card)",
+                      borderColor: "var(--border-subtle)",
+                      color: "var(--ink-primary)",
+                      borderBottom: "2px solid #D4AF37",
+                      fontWeight: 600
+                    }
+                  }
+                : { root: { color: "var(--ink-muted)" } }
+            }
           >
-            Promos & Rates ({data.promos.length})
-          </button>
+            Promos &amp; Rates ({data.promos.length})
+          </Button>
         </div>
       </div>
 
       {data.promoSummary.missingStartDateCount > 0 && (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 flex items-center gap-3 text-xs text-amber-800 dark:text-amber-200">
-          <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
-          <span>
+        <Alert color="yellow" variant="light" radius="md" icon={<AlertTriangle className="h-4 w-4" />}>
+          <Text size="xs">
             <strong>{data.promoSummary.missingStartDateCount} driver(s)</strong> in Master DB lack a Starting Date in Column B (will pause weekly Settings generation until populated).
-          </span>
-        </div>
+          </Text>
+        </Alert>
       )}
 
       {tab === "loans" ? (
         <>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <KpiCard label="Total Issued" value={formatCurrency(data.loanSummary.totalIssued)} />
-            <KpiCard label="Total Repaid" value={formatCurrency(data.loanSummary.totalPaid)} accent />
-            <KpiCard label="Outstanding Exposure" value={formatCurrency(data.loanSummary.totalOutstanding)} />
-            <KpiCard label="Active / Paid Off" value={`${data.loanSummary.activeCount} / ${data.loanSummary.paidOffCount}`} />
-          </div>
+          <MetricStrip
+            columns={4}
+            items={[
+              { label: "Total Issued", value: formatCurrency(data.loanSummary.totalIssued) },
+              { label: "Total Repaid", value: formatCurrency(data.loanSummary.totalPaid), accent: true },
+              { label: "Outstanding Exposure", value: formatCurrency(data.loanSummary.totalOutstanding) },
+              { label: "Active / Paid Off", value: `${data.loanSummary.activeCount} / ${data.loanSummary.paidOffCount}` }
+            ]}
+          />
 
           <DataTable
             title="Driver Loans Amortization"
@@ -254,27 +283,33 @@ export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: numb
             searchFilter={(r, q) => r.driverName.toLowerCase().includes(q)}
             csvFilename="ayoah-loans-ledger.csv"
             headerActions={
-              <select
+              <Select
                 aria-label="Filter loan status"
+                size="xs"
+                allowDeselect={false}
+                w={140}
                 value={loanFilter}
-                onChange={(e) => setLoanFilter(e.target.value as "all" | "active" | "paid_off")}
-                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-2 text-xs font-semibold min-h-[40px]"
-              >
-                <option value="all">All Statuses</option>
-                <option value="active">Active Only</option>
-                <option value="paid_off">Paid Off Only</option>
-              </select>
+                onChange={(val) => setLoanFilter((val || "all") as "all" | "active" | "paid_off")}
+                data={[
+                  { value: "all", label: "All Statuses" },
+                  { value: "active", label: "Active Only" },
+                  { value: "paid_off", label: "Paid Off Only" }
+                ]}
+              />
             }
           />
         </>
       ) : (
         <>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <KpiCard label="Total Drivers" value={String(data.promoSummary.totalDrivers)} />
-            <KpiCard label="Active 95% Promo" value={String(data.promoSummary.activePromoCount)} accent />
-            <KpiCard label="Standard 90% / Tiered" value={`${data.promoSummary.standardCount} / ${data.promoSummary.tieredCount}`} />
-            <KpiCard label="Missing Start Dates" value={String(data.promoSummary.missingStartDateCount)} />
-          </div>
+          <MetricStrip
+            columns={4}
+            items={[
+              { label: "Total Drivers", value: String(data.promoSummary.totalDrivers) },
+              { label: "Active 95% Promo", value: String(data.promoSummary.activePromoCount), accent: true },
+              { label: "Standard 90% / Tiered", value: `${data.promoSummary.standardCount} / ${data.promoSummary.tieredCount}` },
+              { label: "Missing Start Dates", value: String(data.promoSummary.missingStartDateCount) }
+            ]}
+          />
 
           <DataTable
             title="Driver Promo & Rate Eligibility"
@@ -287,6 +322,6 @@ export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: numb
           />
         </>
       )}
-    </div>
+    </Stack>
   );
 }

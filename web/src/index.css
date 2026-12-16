@@ -4,10 +4,11 @@
 
 :root {
   color-scheme: light;
-  --bg-canvas: #FAFAFA;
+  --bg-chrome: #F5F6F8;
+  --bg-canvas: #FFFFFF;
   --surface-card: #FFFFFF;
-  --surface-header: #FFFFFF;
-  --surface-inset: #F3F4F6;
+  --surface-header: #F5F6F8;
+  --surface-inset: #F1F3F5;
   --border-subtle: rgba(15, 18, 22, 0.09);
   --border-accent: rgba(184, 146, 36, 0.50);
   --ink-primary: #0F1216;
@@ -20,11 +21,12 @@
 
 html.dark {
   color-scheme: dark;
-  --bg-canvas: #0E1116;
-  --surface-card: #171C24;
-  --surface-header: #13171D;
-  --surface-inset: #1F2630;
-  --border-subtle: rgba(255, 255, 255, 0.08);
+  --bg-chrome: #090C10;
+  --bg-canvas: #10141B;
+  --surface-card: #151A23;
+  --surface-header: #090C10;
+  --surface-inset: #1C222D;
+  --border-subtle: rgba(255, 255, 255, 0.075);
   --border-accent: rgba(212, 175, 55, 0.42);
   --ink-primary: #F3F4F6;
   --ink-secondary: #C9CFD8;

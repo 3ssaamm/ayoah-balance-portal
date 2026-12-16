@@ -10,7 +10,7 @@ import {
   XAxis,
   YAxis
 } from "recharts";
-import { Button, Divider, Group, Paper, SegmentedControl, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { Button, Divider, Group, Paper, SegmentedControl, Stack, Table, Text } from "@mantine/core";
 import { ArrowRight, Clock, Trophy } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import type { FleetOverviewResponse, OverviewPeriod, RollupPoint } from "@shared/types/api";
@@ -18,7 +18,7 @@ import { callPortalApi, getCachedPortalData } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useDriverDrawer } from "../context/DriverDrawerContext";
 import { useTheme } from "../context/ThemeContext";
-import { KpiCard } from "../components/ui/KpiCard";
+import { MetricStrip } from "../components/ui/MetricStrip";
 import { PageSkeleton } from "../components/ui/Skeleton";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { StatusBadge } from "../components/ui/StatusBadge";
@@ -177,16 +177,28 @@ export function OverviewPage({ refreshKey }: { refreshKey: number }) {
           </Text>
         </div>
 
-        <div role="group" aria-label="Overview Time Period" className="flex flex-wrap items-center gap-1">
+        <div role="group" aria-label="Overview Time Period" className="flex flex-wrap items-center gap-1 rounded-sm border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-0.5">
           {PERIOD_OPTIONS.map((opt) => (
             <Button
               key={opt.id}
               type="button"
               size="xs"
-              variant={period === opt.id ? "filled" : "default"}
-              color={period === opt.id ? "ayoahGold" : "gray"}
-              c={period === opt.id ? "#171C24" : undefined}
+              variant={period === opt.id ? "default" : "subtle"}
+              color="gray"
               onClick={() => setPeriod(opt.id)}
+              styles={
+                period === opt.id
+                  ? {
+                      root: {
+                        backgroundColor: "var(--surface-card)",
+                        borderColor: "var(--border-subtle)",
+                        color: "var(--ink-primary)",
+                        borderBottom: "2px solid #D4AF37",
+                        fontWeight: 600
+                      }
+                    }
+                  : { root: { color: "var(--ink-muted)" } }
+              }
             >
               {opt.label}
             </Button>
@@ -196,43 +208,46 @@ export function OverviewPage({ refreshKey }: { refreshKey: number }) {
 
       {error && <ErrorBanner message={error} onRetry={() => load(period)} />}
 
-      <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
-        <KpiCard
-          label="Total Gross Credit"
-          value={formatCurrency(kpis.totalCredit)}
-          deltaPct={kpis.creditDeltaPct}
-          sublabel={data.periodLabel || "Aggregate fleet gross fare"}
-          accent
-        />
-        <KpiCard
-          label="Fleet Commission"
-          value={formatCurrency(kpis.fleetCommission)}
-          deltaPct={kpis.commissionDeltaPct}
-          sublabel="Credit − Cash − Drivers Balance"
-          accent
-        />
-        <KpiCard
-          label="Drivers Total Balance"
-          value={formatCurrency(kpis.driversTotalBalance)}
-          sublabel="Net fleet driver payouts"
-        />
-        <KpiCard
-          label="Cash Collected"
-          value={formatCurrency(kpis.cashCollected)}
-          sublabel="Cash retained by drivers"
-        />
-        <KpiCard
-          label="Trips & Hours"
-          value={`${formatNumber(kpis.totalTrips)} trips`}
-          deltaPct={kpis.tripsDeltaPct}
-          sublabel={`${formatNumber(kpis.totalHours, 1)} driving hours`}
-        />
-        <KpiCard
-          label="Active Loan Exposure"
-          value={formatCurrency(kpis.activeLoansOutstanding)}
-          sublabel={`${kpis.activeLoansCount} active amortization loans`}
-        />
-      </SimpleGrid>
+      <MetricStrip
+        columns={3}
+        items={[
+          {
+            label: "Total Gross Credit",
+            value: formatCurrency(kpis.totalCredit),
+            deltaPct: kpis.creditDeltaPct,
+            sublabel: data.periodLabel || "Aggregate fleet gross fare",
+            accent: true
+          },
+          {
+            label: "Fleet Commission",
+            value: formatCurrency(kpis.fleetCommission),
+            deltaPct: kpis.commissionDeltaPct,
+            sublabel: "Credit − Cash − Drivers Balance",
+            accent: true
+          },
+          {
+            label: "Drivers Total Balance",
+            value: formatCurrency(kpis.driversTotalBalance),
+            sublabel: "Net fleet driver payouts"
+          },
+          {
+            label: "Cash Collected",
+            value: formatCurrency(kpis.cashCollected),
+            sublabel: "Cash retained by drivers"
+          },
+          {
+            label: "Trips & Hours",
+            value: `${formatNumber(kpis.totalTrips)} trips`,
+            deltaPct: kpis.tripsDeltaPct,
+            sublabel: `${formatNumber(kpis.totalHours, 1)} driving hours`
+          },
+          {
+            label: "Active Loan Exposure",
+            value: formatCurrency(kpis.activeLoansOutstanding),
+            sublabel: `${kpis.activeLoansCount} active amortization loans`
+          }
+        ]}
+      />
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <Paper

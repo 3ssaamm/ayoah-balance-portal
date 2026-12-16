@@ -210,28 +210,28 @@ export function AppShell({
 
   return (
     <MantineAppShell
-      header={{ height: 50 }}
-      navbar={{ width: 228, breakpoint: "lg", collapsed: { mobile: true } }}
+      header={{ height: 46 }}
+      navbar={{ width: 224, breakpoint: "lg", collapsed: { mobile: true } }}
       padding={0}
       styles={{
-        root: { backgroundColor: "var(--bg-canvas)" },
+        root: { backgroundColor: "var(--bg-chrome)" },
         header: {
-          backgroundColor: "var(--surface-header)",
+          backgroundColor: "var(--bg-chrome)",
           borderColor: "var(--border-subtle)"
         },
         navbar: {
-          backgroundColor: "var(--surface-header)",
+          backgroundColor: "var(--bg-chrome)",
           borderColor: "var(--border-subtle)"
         },
         main: {
-          backgroundColor: "var(--bg-canvas)",
+          backgroundColor: "var(--bg-chrome)",
           minHeight: "100vh"
         }
       }}
     >
       <MantineAppShell.Header px="md">
         <Group h="100%" justify="space-between" wrap="nowrap" gap="sm">
-          <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
+          <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
             <Burger
               opened={mobileOpen}
               onClick={() => setMobileOpen((v) => !v)}
@@ -239,9 +239,17 @@ export function AppShell({
               size="sm"
               aria-label="Open navigation menu"
             />
-            <Text size="xs" fw={600} tt="uppercase" c="dimmed" visibleFrom="lg" style={{ letterSpacing: "0.06em" }} truncate>
-              {currentSectionLabel}
-            </Text>
+            <Group gap={6} wrap="nowrap" visibleFrom="lg">
+              <Text size="xs" c="dimmed" fw={500}>
+                AYOAH Go
+              </Text>
+              <Text size="xs" c="dimmed" opacity={0.5}>
+                /
+              </Text>
+              <Text size="xs" fw={600} c="var(--ink-primary)" truncate>
+                {currentSectionLabel}
+              </Text>
+            </Group>
 
             {canSearch && (
               <Button
@@ -360,23 +368,28 @@ export function AppShell({
       </Drawer>
 
       <MantineAppShell.Main>
-        <div className="px-4 sm:px-6 pt-5 sm:pt-6 pb-28 lg:pb-8 max-w-[1440px] w-full mx-auto">
-          {syncError && (
-            <Alert
-              color="red"
-              variant="light"
-              radius="md"
-              mb="md"
-              withCloseButton={Boolean(onDismissSyncError)}
-              onClose={onDismissSyncError}
-              closeButtonLabel="Dismiss sync error"
-              icon={<AlertCircle className="h-4 w-4" />}
-              role="alert"
-            >
-              <Text size="xs">{syncError}</Text>
-            </Alert>
-          )}
-          {children}
+        <div
+          className="min-h-[calc(100vh-46px)] lg:border-t lg:border-l border-[var(--border-subtle)] lg:rounded-tl-lg"
+          style={{ backgroundColor: "var(--bg-canvas)" }}
+        >
+          <div className="px-4 sm:px-6 pt-5 sm:pt-6 pb-28 lg:pb-8 max-w-[1440px] w-full mx-auto">
+            {syncError && (
+              <Alert
+                color="red"
+                variant="light"
+                radius="md"
+                mb="md"
+                withCloseButton={Boolean(onDismissSyncError)}
+                onClose={onDismissSyncError}
+                closeButtonLabel="Dismiss sync error"
+                icon={<AlertCircle className="h-4 w-4" />}
+                role="alert"
+              >
+                <Text size="xs">{syncError}</Text>
+              </Alert>
+            )}
+            {children}
+          </div>
         </div>
       </MantineAppShell.Main>
 

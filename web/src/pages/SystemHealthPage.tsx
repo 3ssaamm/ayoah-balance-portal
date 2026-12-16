@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { Alert, Button, Group, Paper, Select, Stack, Text, TextInput } from "@mantine/core";
 import { Check, Copy, History, Mail, RefreshCw, ShieldCheck, UserPlus, XCircle } from "lucide-react";
 import type {
   AuditLogEntry,
@@ -12,7 +13,7 @@ import type {
 import { callPortalApi } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { DataTable, type DataTableColumn } from "../components/ui/DataTable";
-import { KpiCard } from "../components/ui/KpiCard";
+import { MetricStrip } from "../components/ui/MetricStrip";
 import { PageSkeleton } from "../components/ui/Skeleton";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { StatusBadge } from "../components/ui/StatusBadge";
@@ -29,7 +30,6 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
   const [error, setError] = useState<string | null>(null);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
 
-  // Invite provisioning form (no temporary passwords)
   const [staffEmail, setStaffEmail] = useState("");
   const [staffName, setStaffName] = useState("");
   const [staffRole, setStaffRole] = useState<PortalRole>("ops");
@@ -194,7 +194,7 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2500);
     } catch {
-      // Clipboard blocked in non-HTTPS test context; link input remains selectable
+      // Clipboard blocked in non-HTTPS context
     }
   };
 
@@ -280,9 +280,12 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
       align: "right",
       render: (r) =>
         r.status === "pending" ? (
-          <div className="inline-flex items-center gap-1.5">
-            <button
+          <Group gap={6} justify="flex-end" wrap="nowrap">
+            <Button
               type="button"
+              size="xs"
+              variant="light"
+              color="ayoahGold"
               disabled={sendingInvite}
               onClick={() =>
                 sendInviteRequest({
@@ -292,188 +295,196 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
                   driverName: r.driverName || null
                 })
               }
-              className="inline-flex items-center gap-1 rounded-lg border border-[#D4AF37]/45 bg-[#D4AF37]/12 hover:bg-[#D4AF37]/25 px-2.5 py-1 text-[11px] font-semibold text-[#856814] dark:text-[#F0DC82]"
+              leftSection={<Mail className="h-3 w-3" />}
             >
-              <Mail className="h-3 w-3" />
               Resend / Link
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              size="xs"
+              variant="light"
+              color="red"
               onClick={() => handleRevokeInvite(r.id)}
-              className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 px-2.5 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300"
+              leftSection={<XCircle className="h-3 w-3" />}
             >
-              <XCircle className="h-3 w-3" />
               Revoke
-            </button>
-          </div>
+            </Button>
+          </Group>
         ) : (
           <span className="text-xs text-[var(--ink-muted)]">—</span>
         )
     }
   ];
 
+  const roleOptions = [
+    ...(currentUser?.role === "owner" ? [{ value: "admin", label: "Admin" }] : []),
+    { value: "ops", label: "Ops" },
+    { value: "dispatcher", label: "Dispatcher" },
+    { value: "driver", label: "Driver (Self-Service Only)" }
+  ];
+
   return (
-    <div className="space-y-6">
+    <Stack gap="lg">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--ink-primary)]">
             System Health &amp; Team Access
           </h1>
-          <p className="text-xs sm:text-sm text-[var(--ink-muted)] mt-0.5">
+          <Text size="xs" c="dimmed" mt={2}>
             Admin-only diagnostics · Environment: {data.environment.toUpperCase()} · Timezone: {data.timezone}
-          </p>
+          </Text>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
+        <Group gap="xs" wrap="wrap">
+          <Button
             type="button"
+            size="xs"
+            variant="default"
             onClick={handleBackfillHistory}
             disabled={backfilling || rebuilding}
-            className="inline-flex items-center justify-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] hover:border-[#D4AF37]/60 text-[var(--ink-primary)] font-semibold text-xs px-4 py-2.5 disabled:opacity-60 min-h-[42px] transition-colors"
+            loading={backfilling}
+            leftSection={<History className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />}
           >
-            <History className={`h-4 w-4 text-[#9A7B1C] dark:text-[#D4AF37] ${backfilling ? "animate-spin" : ""}`} />
             {backfilling ? backfillProgress || "Backfilling..." : "Backfill All Months"}
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
+            size="xs"
+            variant="default"
             onClick={handleRebuild}
             disabled={rebuilding || backfilling}
-            className="inline-flex items-center justify-center gap-2 rounded-full bg-[#D4AF37] hover:bg-[#E5C558] text-[#2C333B] font-semibold text-xs px-4 py-2.5 disabled:opacity-60 min-h-[42px] transition-colors"
+            loading={rebuilding}
+            leftSection={<RefreshCw className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />}
           >
-            <RefreshCw className={`h-4 w-4 ${rebuilding ? "animate-spin" : ""}`} />
             {rebuilding ? "Rebuilding Index..." : "Rebuild DriveIndex & Sync"}
-          </button>
-        </div>
+          </Button>
+        </Group>
       </div>
 
       {bannerMsg && (
-        <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3.5 space-y-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-          <div className="flex items-center gap-2.5">
-            <ShieldCheck className="h-4 w-4 shrink-0" />
-            <span>{bannerMsg}</span>
-          </div>
-          {inviteWarning && (
-            <div className="text-[11px] text-amber-700 dark:text-amber-300">{inviteWarning}</div>
-          )}
-          {latestInviteLink && (
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
-              <input
-                type="text"
-                readOnly
-                aria-label="Personal Invite Link"
-                value={latestInviteLink}
-                onFocus={(e) => e.target.select()}
-                className="flex-1 rounded-lg border border-emerald-500/35 bg-[var(--surface-card)] px-3 py-1.5 font-mono text-[11px] text-[var(--ink-primary)]"
-              />
-              <button
-                type="button"
-                onClick={handleCopyInviteLink}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#D4AF37] hover:bg-[#E5C558] px-3 py-1.5 text-xs font-semibold text-[#2C333B]"
-              >
-                {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                {copiedLink ? "Copied" : "Copy Invite Link"}
-              </button>
-            </div>
-          )}
-        </div>
+        <Alert color="teal" variant="light" radius="md" icon={<ShieldCheck className="h-4 w-4" />}>
+          <Stack gap="xs">
+            <Text size="xs">{bannerMsg}</Text>
+            {inviteWarning && (
+              <Text size="11px" c="yellow">
+                {inviteWarning}
+              </Text>
+            )}
+            {latestInviteLink && (
+              <Group gap="xs" wrap="wrap">
+                <TextInput
+                  readOnly
+                  size="xs"
+                  aria-label="Personal Invite Link"
+                  value={latestInviteLink}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="flex-1 min-w-[220px]"
+                  classNames={{ input: "font-mono text-[11px]" }}
+                />
+                <Button
+                  type="button"
+                  size="xs"
+                  color="ayoahGold"
+                  c="#171C24"
+                  onClick={handleCopyInviteLink}
+                  leftSection={copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                >
+                  {copiedLink ? "Copied" : "Copy Invite Link"}
+                </Button>
+              </Group>
+            )}
+          </Stack>
+        </Alert>
       )}
       {error && <ErrorBanner message={error} onRetry={load} />}
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiCard label="Months Cached" value={String(data.rollupStats.monthsCached)} accent />
-        <KpiCard label="Days Aggregated" value={String(data.rollupStats.daysAggregated)} />
-        <KpiCard label="Cache Version" value={data.cacheVersion} />
-        <KpiCard label="Indexed Files" value={String(data.driveIndex.length)} />
-      </div>
+      <MetricStrip
+        columns={4}
+        items={[
+          { label: "Months Cached", value: String(data.rollupStats.monthsCached), accent: true },
+          { label: "Days Aggregated", value: String(data.rollupStats.daysAggregated) },
+          { label: "Cache Version", value: data.cacheVersion },
+          { label: "Indexed Files", value: String(data.driveIndex.length) }
+        ]}
+      />
 
-      {/* Invite Staff & Drivers (Self-Service Password Setup) */}
-      <div className="portal-card p-5 space-y-4">
-        <div className="flex items-center gap-2">
-          <UserPlus className="h-4 w-4 text-[#856814] dark:text-[#D4AF37]" />
-          <div>
-            <h2 className="text-base font-semibold text-[var(--ink-primary)]">Invite Staff &amp; Drivers</h2>
-            <p className="text-xs text-[var(--ink-muted)]">
-              Send an email invitation and personal 7-day setup link so each team member creates their own password (no temporary passwords).
-            </p>
-          </div>
-        </div>
+      <Paper
+        withBorder
+        radius="md"
+        p="md"
+        style={{ backgroundColor: "var(--surface-card)", borderColor: "var(--border-subtle)" }}
+      >
+        <Stack gap="md">
+          <Group gap="xs">
+            <UserPlus className="h-4 w-4 text-[#856814] dark:text-[#D4AF37]" />
+            <div>
+              <Text size="sm" fw={600} c="var(--ink-primary)">
+                Invite Staff &amp; Drivers
+              </Text>
+              <Text size="xs" c="dimmed">
+                Send an email invitation and personal 7-day setup link so each team member creates their own password (no temporary passwords).
+              </Text>
+            </div>
+          </Group>
 
-        <form onSubmit={handleSendInvite} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
-          <div className="space-y-1">
-            <label htmlFor="ua-email" className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-              Email
-            </label>
-            <input
+          <form onSubmit={handleSendInvite} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+            <TextInput
               id="ua-email"
+              label="Email"
               type="email"
+              size="xs"
               required
               value={staffEmail}
-              onChange={(e) => setStaffEmail(e.target.value)}
+              onChange={(e) => setStaffEmail(e.currentTarget.value)}
               placeholder="ops@ayoahgo.com"
-              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-2 text-xs text-[var(--ink-primary)]"
             />
-          </div>
 
-          <div className="space-y-1">
-            <label htmlFor="ua-name" className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-              Display Name
-            </label>
-            <input
+            <TextInput
               id="ua-name"
-              type="text"
+              label="Display Name"
+              size="xs"
               required
               value={staffName}
-              onChange={(e) => setStaffName(e.target.value)}
+              onChange={(e) => setStaffName(e.currentTarget.value)}
               placeholder="Operations Lead"
-              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-2 text-xs text-[var(--ink-primary)]"
             />
-          </div>
 
-          <div className="space-y-1">
-            <label htmlFor="ua-role" className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-              Role
-            </label>
-            <select
+            <Select
               id="ua-role"
+              label="Role"
+              size="xs"
+              allowDeselect={false}
               value={staffRole}
-              onChange={(e) => setStaffRole(e.target.value as PortalRole)}
-              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-2 text-xs text-[var(--ink-primary)]"
-            >
-              {currentUser?.role === "owner" && <option value="admin">Admin</option>}
-              <option value="ops">Ops</option>
-              <option value="dispatcher">Dispatcher</option>
-              <option value="driver">Driver (Self-Service Only)</option>
-            </select>
-          </div>
+              onChange={(val) => setStaffRole((val || "ops") as PortalRole)}
+              data={roleOptions}
+            />
 
-          {staffRole === "driver" && (
-            <div className="space-y-1">
-              <label htmlFor="ua-driver-name" className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-                Exact Sheet Driver Name
-              </label>
-              <input
+            {staffRole === "driver" && (
+              <TextInput
                 id="ua-driver-name"
-                type="text"
+                label="Exact Sheet Driver Name"
+                size="xs"
                 required
                 value={staffDriverName}
-                onChange={(e) => setStaffDriverName(e.target.value)}
+                onChange={(e) => setStaffDriverName(e.currentTarget.value)}
                 placeholder="Matches Payroll Sheet"
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-2 text-xs text-[var(--ink-primary)]"
               />
-            </div>
-          )}
+            )}
 
-          <button
-            type="submit"
-            disabled={sendingInvite}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C558] text-[#2C333B] font-semibold text-xs px-4 py-2.5 min-h-[38px] disabled:opacity-60"
-          >
-            <Mail className="h-3.5 w-3.5" />
-            {sendingInvite ? "Sending..." : "Send Invite"}
-          </button>
-        </form>
-      </div>
+            <Button
+              type="submit"
+              size="xs"
+              color="ayoahGold"
+              c="#171C24"
+              loading={sendingInvite}
+              leftSection={<Mail className="h-3.5 w-3.5" />}
+            >
+              {sendingInvite ? "Sending..." : "Send Invite"}
+            </Button>
+          </form>
+        </Stack>
+      </Paper>
 
       <DataTable
         title="Sent Invitations"
@@ -489,6 +500,6 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
 
       <DataTable title="DriveIndex Manifest" rows={data.driveIndex} columns={indexCols} rowKey={(r) => `${r.kind}_${r.key}`} />
       <DataTable title="Recent Security Audit Log" rows={data.recentAuditLog} columns={auditCols} rowKey={(r, i) => `${r.timestamp}_${i}`} />
-    </div>
+    </Stack>
   );
 }

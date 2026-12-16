@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { Button, Group, Paper, Stack, Text } from "@mantine/core";
 import { Printer, ShieldCheck } from "lucide-react";
 import type { SharedDriverPayslipView } from "@shared/types/api";
 import { callPortalApi } from "../api/client";
 import { DriverPayslipBody } from "../components/payroll/DriverPayslipBody";
 import { PageSkeleton } from "../components/ui/Skeleton";
+import { StatusBadge } from "../components/ui/StatusBadge";
 import { formatIsoShort } from "../utils/format";
 
 /**
@@ -48,43 +50,55 @@ export function SharedPayslipViewPage() {
   }, [shareToken]);
 
   return (
-    <div className="min-h-screen portal-ambient-stage py-6 px-3 sm:px-6">
-      <div className="max-w-3xl mx-auto space-y-4">
-        <div className="no-print flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            Verified Private Statement
-            {payslip?.expiresAt ? ` · Expires ${formatIsoShort(payslip.expiresAt.slice(0, 10))}` : ""}
-          </div>
+    <div className="min-h-screen bg-[var(--bg-canvas)] py-6 px-3 sm:px-6">
+      <Stack maw={768} mx="auto" gap="md">
+        <Group justify="space-between" gap="sm" wrap="wrap" className="no-print">
+          <StatusBadge tone="emerald">
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Verified Private Statement
+              {payslip?.expiresAt ? ` · Expires ${formatIsoShort(payslip.expiresAt.slice(0, 10))}` : ""}
+            </span>
+          </StatusBadge>
           {payslip && (
-            <button
+            <Button
               type="button"
+              size="xs"
+              color="ayoahGold"
+              c="#171C24"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#D4AF37] hover:bg-[#E5C558] px-4 py-2 text-xs font-semibold text-[#2C333B] min-h-[38px]"
+              leftSection={<Printer className="h-3.5 w-3.5" />}
             >
-              <Printer className="h-4 w-4" />
               Print / Save PDF
-            </button>
+            </Button>
           )}
-        </div>
+        </Group>
 
-        <div className="portal-card overflow-hidden shadow-2xl">
+        <Paper
+          withBorder
+          radius="md"
+          style={{
+            backgroundColor: "var(--surface-card)",
+            borderColor: "var(--border-subtle)",
+            overflow: "hidden"
+          }}
+        >
           {loading ? (
             <div className="p-6">
               <PageSkeleton />
             </div>
           ) : error || !payslip ? (
-            <div className="p-8 text-center space-y-2">
+            <Stack align="center" gap="xs" p="xl" ta="center">
               <h1 className="text-lg font-bold text-[var(--ink-primary)]">Statement Unavailable</h1>
-              <p className="text-sm text-[var(--ink-muted)]">
+              <Text size="sm" c="dimmed">
                 {error || "This signed driver statement link is invalid or has expired. Ask Ops for a fresh link."}
-              </p>
-            </div>
+              </Text>
+            </Stack>
           ) : (
             <DriverPayslipBody payslip={payslip} />
           )}
-        </div>
-      </div>
+        </Paper>
+      </Stack>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { ArrowRight, CheckCircle2, Eye, EyeOff, KeyRound, ShieldCheck } from "lucide-react";
+import { Alert, Anchor, Button, Group, Loader, Paper, PasswordInput, Stack, Text } from "@mantine/core";
+import { ArrowRight, CheckCircle2, KeyRound, ShieldCheck } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { LoginResponse, VerifyInviteResponse } from "@shared/types/api";
 import { callPortalApi } from "../api/client";
@@ -27,7 +28,6 @@ export function AcceptInvitePage({ supabaseAccessToken, mode = "invite", onConsu
 
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -96,58 +96,79 @@ export function AcceptInvitePage({ supabaseAccessToken, mode = "invite", onConsu
   };
 
   return (
-    <div className="min-h-screen flex flex-col justify-between p-4 sm:p-8 portal-ambient-stage">
+    <div className="min-h-screen flex flex-col justify-between p-4 sm:p-8 bg-[var(--bg-canvas)]">
       <header className="flex items-center justify-between max-w-5xl w-full mx-auto">
-        <div className="flex items-center gap-3">
+        <Group gap="sm">
           <AyoahLogo compact />
-          <span className="hidden sm:inline text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+          <Text size="xs" fw={600} tt="uppercase" c="dimmed" visibleFrom="sm" style={{ letterSpacing: "0.06em" }}>
             Balance Portal
-          </span>
-        </div>
-        <button
+          </Text>
+        </Group>
+        <Anchor
+          component="button"
           type="button"
+          size="xs"
+          fw={600}
+          c="#D4AF37"
           onClick={() => {
             onConsumed();
             navigate("/", { replace: true });
           }}
-          className="text-xs font-semibold text-[#856814] dark:text-[#F0DC82] hover:underline"
         >
           Back to Sign In
-        </button>
+        </Anchor>
       </header>
 
       <main className="my-auto py-8 flex items-center justify-center">
-        <div className="portal-card w-full max-w-md p-6 sm:p-8 shadow-xl space-y-6">
+        <Paper
+          withBorder
+          radius="md"
+          p={{ base: "lg", sm: "xl" }}
+          w="100%"
+          maw={420}
+          style={{
+            backgroundColor: "var(--surface-card)",
+            borderColor: "var(--border-subtle)"
+          }}
+        >
           {verifying ? (
-            <div className="space-y-3 text-center py-6">
-              <div className="mx-auto h-10 w-10 rounded-full border-2 border-[#D4AF37] border-t-transparent animate-spin" />
-              <p className="text-sm text-[var(--ink-muted)]">Verifying your portal invitation...</p>
-            </div>
+            <Stack align="center" gap="sm" py="lg">
+              <Loader size="sm" color="ayoahGold" />
+              <Text size="xs" c="dimmed">
+                Verifying your portal invitation...
+              </Text>
+            </Stack>
           ) : verifyError ? (
-            <div className="space-y-4">
-              <StatusBadge tone="rose">INVITATION UNAVAILABLE</StatusBadge>
+            <Stack gap="md">
+              <div>
+                <StatusBadge tone="rose">INVITATION UNAVAILABLE</StatusBadge>
+              </div>
               <h1 className="text-xl font-bold text-[var(--ink-primary)]">Invite Link Expired or Revoked</h1>
-              <p className="text-xs text-[var(--ink-muted)] leading-relaxed">{verifyError}</p>
-              <button
+              <Text size="xs" c="dimmed" lh={1.5}>
+                {verifyError}
+              </Text>
+              <Button
                 type="button"
+                fullWidth
+                color="ayoahGold"
+                c="#171C24"
                 onClick={() => {
                   onConsumed();
                   navigate("/", { replace: true });
                 }}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#D4AF37] hover:bg-[#E5C558] text-[#2C333B] font-semibold text-sm py-3 px-5 min-h-[44px]"
               >
                 Go to Sign In
-              </button>
-            </div>
+              </Button>
+            </Stack>
           ) : (
             inviteInfo && (
-              <>
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
+              <Stack gap="lg">
+                <Stack gap={6}>
+                  <Group justify="space-between" gap="xs">
                     <StatusBadge tone="gold">{isRecovery ? "PASSWORD RESET" : "TEAM INVITATION"}</StatusBadge>
                     <StatusBadge tone="slate">{inviteInfo.role}</StatusBadge>
-                  </div>
-                  <h1 className="text-2xl font-bold tracking-tight text-[var(--ink-primary)] pt-1">
+                  </Group>
+                  <h1 className="text-2xl font-bold tracking-tight text-[var(--ink-primary)] pt-0.5">
                     {isRecovery ? (
                       <>
                         Reset Password, <span className="text-[#856814] dark:text-[#D4AF37]">{inviteInfo.displayName}</span>
@@ -158,78 +179,63 @@ export function AcceptInvitePage({ supabaseAccessToken, mode = "invite", onConsu
                       </>
                     )}
                   </h1>
-                  <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+                  <Text size="xs" c="dimmed" lh={1.5}>
                     {isRecovery ? "Set a new password for " : "Create your personal password for "}
                     <strong className="text-[var(--ink-primary)]">{inviteInfo.email}</strong> to access AYOAH Balance Portal.
-                  </p>
-                </div>
+                  </Text>
+                </Stack>
 
                 {submitError && (
-                  <div role="alert" className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs font-medium text-rose-700 dark:text-rose-300">
-                    {submitError}
-                  </div>
+                  <Alert color="red" variant="light" radius="sm" role="alert">
+                    <Text size="xs">{submitError}</Text>
+                  </Alert>
                 )}
 
-                <form onSubmit={handleSubmit} className="space-y-4">
-                  <div className="space-y-1.5">
-                    <label htmlFor="invite-password" className="block text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-                      Create Password (min 10 chars)
-                    </label>
-                    <div className="relative">
-                      <KeyRound className="h-4 w-4 text-[var(--ink-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        id="invite-password"
-                        type={showPassword ? "text" : "password"}
-                        required
-                        minLength={10}
-                        autoComplete="new-password"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="At least 10 characters"
-                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] pl-10 pr-10 py-2.5 text-sm text-[var(--ink-primary)] focus:outline-none focus:border-[#D4AF37] min-h-[44px]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((v) => !v)}
-                        aria-label={showPassword ? "Hide password" : "Show password"}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                      >
-                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                      </button>
-                    </div>
-                  </div>
+                <form onSubmit={handleSubmit}>
+                  <Stack gap="md">
+                    <PasswordInput
+                      id="invite-password"
+                      label="Create Password (min 10 chars)"
+                      required
+                      minLength={10}
+                      autoComplete="new-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.currentTarget.value)}
+                      placeholder="At least 10 characters"
+                      leftSection={<KeyRound className="h-3.5 w-3.5" />}
+                      size="sm"
+                    />
 
-                  <div className="space-y-1.5">
-                    <label htmlFor="invite-confirm" className="block text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-                      Confirm Password
-                    </label>
-                    <input
+                    <PasswordInput
                       id="invite-confirm"
-                      type={showPassword ? "text" : "password"}
+                      label="Confirm Password"
                       required
                       minLength={10}
                       autoComplete="new-password"
                       value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      onChange={(e) => setConfirmPassword(e.currentTarget.value)}
                       placeholder="Re-enter password"
-                      className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 py-2.5 text-sm text-[var(--ink-primary)] focus:outline-none focus:border-[#D4AF37] min-h-[44px]"
+                      size="sm"
                     />
-                  </div>
 
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#D4AF37] hover:bg-[#E5C558] text-[#2C333B] font-semibold text-sm py-3 px-5 transition-colors disabled:opacity-60 min-h-[44px]"
-                  >
-                    <CheckCircle2 className="h-4 w-4" />
-                    <span>{submitting ? "Activating Account..." : "Set Password & Sign In"}</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </button>
+                    <Button
+                      type="submit"
+                      fullWidth
+                      size="sm"
+                      color="ayoahGold"
+                      c="#171C24"
+                      loading={submitting}
+                      leftSection={<CheckCircle2 className="h-4 w-4" />}
+                      rightSection={<ArrowRight className="h-4 w-4" />}
+                    >
+                      {submitting ? "Activating Account..." : "Set Password & Sign In"}
+                    </Button>
+                  </Stack>
                 </form>
-              </>
+              </Stack>
             )
           )}
-        </div>
+        </Paper>
       </main>
 
       <footer className="text-center text-xs text-[var(--ink-muted)] flex items-center justify-center gap-1.5">

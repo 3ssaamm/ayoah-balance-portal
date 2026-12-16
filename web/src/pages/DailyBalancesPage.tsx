@@ -1,11 +1,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { Badge, Button, Group, Paper, Select, Stack, Table, Text, TextInput } from "@mantine/core";
 import { ArrowDownUp, Calendar, Download, Search } from "lucide-react";
 import type { DailyBalanceMonthResponse, DailyBalanceRow } from "@shared/types/api";
 import { callPortalApi, getCachedPortalData } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useDriverDrawer } from "../context/DriverDrawerContext";
-import { KpiCard } from "../components/ui/KpiCard";
+import { MetricStrip } from "../components/ui/MetricStrip";
 import { PageSkeleton } from "../components/ui/Skeleton";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
 import {
@@ -180,141 +181,178 @@ export function DailyBalancesPage({ refreshKey }: { refreshKey: number }) {
   };
 
   return (
-    <div className="space-y-6">
+    <Stack gap="lg">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--ink-primary)]">
             Monthly Daily Balances
           </h1>
-          <p className="text-xs sm:text-sm text-[var(--ink-muted)] mt-0.5">
+          <Text size="xs" c="dimmed" mt={2}>
             Daily driver earnings &amp; trip shifts grouped by operating day
-          </p>
+          </Text>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <select
+        <Group gap="xs" wrap="wrap">
+          <Select
             aria-label="Select Month"
+            size="xs"
+            searchable
+            allowDeselect={false}
+            w={165}
             value={selectedMonth || data.month.monthKey}
-            onChange={(e) => setSelectedMonth(e.target.value)}
-            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2 text-sm font-medium text-[var(--ink-primary)] min-h-[42px]"
-          >
-            {data.availableMonths.map((m) => (
-              <option key={m.monthKey} value={m.monthKey}>
-                {m.label}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => {
+              if (val) setSelectedMonth(val);
+            }}
+            data={data.availableMonths.map((m) => ({ value: m.monthKey, label: m.label }))}
+          />
 
-          <select
+          <Select
             aria-label="Filter by Driver"
+            size="xs"
+            searchable
+            allowDeselect={false}
+            w={185}
             value={selectedDriver}
-            onChange={(e) => setSelectedDriver(e.target.value)}
-            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2 text-sm font-medium text-[var(--ink-primary)] min-h-[42px]"
-          >
-            <option value="ALL">All Drivers ({data.drivers.length})</option>
-            {data.drivers.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
-        </div>
+            onChange={(val) => setSelectedDriver(val || "ALL")}
+            data={[
+              { value: "ALL", label: `All Drivers (${data.drivers.length})` },
+              ...data.drivers.map((d) => ({ value: d, label: d }))
+            ]}
+          />
+        </Group>
       </div>
 
       {error && <ErrorBanner message={error} onRetry={() => load(selectedMonth || undefined)} />}
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiCard label="Filtered Gross Fare" value={formatCurrency(filteredTotals.gross)} accent />
-        <KpiCard label="Filtered Balances" value={formatCurrency(filteredTotals.bal)} />
-        <KpiCard label="Filtered Cash" value={formatCurrency(filteredTotals.cash)} />
-        <KpiCard
-          label="Trips & Hours"
-          value={`${formatNumber(filteredTotals.trips)}`}
-          sublabel={`${formatNumber(filteredTotals.hours, 1)} driving hours`}
-        />
-      </div>
+      <MetricStrip
+        columns={4}
+        items={[
+          { label: "Filtered Gross Fare", value: formatCurrency(filteredTotals.gross), accent: true },
+          { label: "Filtered Balances", value: formatCurrency(filteredTotals.bal) },
+          { label: "Filtered Cash", value: formatCurrency(filteredTotals.cash) },
+          {
+            label: "Trips & Hours",
+            value: formatNumber(filteredTotals.trips),
+            sublabel: `${formatNumber(filteredTotals.hours, 1)} driving hours`
+          }
+        ]}
+      />
 
-      <div className="portal-card overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-[var(--border-subtle)] flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <Paper
+        withBorder
+        radius="md"
+        style={{
+          backgroundColor: "var(--surface-card)",
+          borderColor: "var(--border-subtle)",
+          overflow: "hidden"
+        }}
+      >
+        <div className="px-4 py-3 sm:px-5 border-b border-[var(--border-subtle)] flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-semibold text-[var(--ink-primary)]">
+            <Text size="sm" fw={600} c="var(--ink-primary)">
               {data.month.label} — Daily Ledger
-            </h3>
-            <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+            </Text>
+            <Text size="xs" c="dimmed">
               {dayGroups.length} operating {dayGroups.length === 1 ? "day" : "days"} · {filteredRows.length} driver shifts
-            </p>
+            </Text>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 sm:flex-initial min-w-[200px]">
-              <Search className="h-4 w-4 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search driver or day..."
-                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] pl-9 pr-3 py-2 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[#D4AF37] min-h-[40px]"
-              />
-            </div>
+          <Group gap="xs" wrap="wrap">
+            <TextInput
+              size="xs"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.currentTarget.value)}
+              placeholder="Search driver or day..."
+              leftSection={<Search className="h-3.5 w-3.5" />}
+              styles={{
+                input: {
+                  minWidth: 190,
+                  backgroundColor: "var(--surface-inset)",
+                  borderColor: "var(--border-subtle)"
+                }
+              }}
+            />
 
-            <button
+            <Button
               type="button"
+              size="xs"
+              variant="default"
               onClick={() => setSortOrder((o) => (o === "desc" ? "asc" : "desc"))}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-2 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#D4AF37]/60 min-h-[40px]"
+              leftSection={<ArrowDownUp className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />}
             >
-              <ArrowDownUp className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />
               {sortOrder === "desc" ? "Newest First" : "Oldest First"}
-            </button>
+            </Button>
 
-            <button
+            <Button
               type="button"
+              size="xs"
+              variant="default"
               onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-2 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#D4AF37]/60 min-h-[40px]"
+              leftSection={<Download className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />}
             >
-              <Download className="h-3.5 w-3.5 text-[#9A7B1C] dark:text-[#D4AF37]" />
               Export CSV
-            </button>
-          </div>
+            </Button>
+          </Group>
         </div>
 
         <div className="w-full overflow-x-auto">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-b border-[var(--border-subtle)] bg-[var(--surface-inset)] text-xs uppercase tracking-wider text-[var(--ink-muted)]">
-                <th className="px-3.5 py-3 font-semibold whitespace-nowrap text-left">Driver</th>
-                <th className="px-3.5 py-3 font-semibold whitespace-nowrap text-right">Gross Fare</th>
-                <th className="px-3.5 py-3 font-semibold whitespace-nowrap text-right">Hours</th>
-                <th className="px-3.5 py-3 font-semibold whitespace-nowrap text-right">Avg/Hr</th>
-                <th className="px-3.5 py-3 font-semibold whitespace-nowrap text-right">CPH</th>
-                <th className="px-3.5 py-3 font-semibold whitespace-nowrap text-right">Trips</th>
-                <th className="px-3.5 py-3 font-semibold whitespace-nowrap text-right">Cash</th>
-                <th className="px-3.5 py-3 font-semibold whitespace-nowrap text-right">Tolls</th>
-                <th className="px-3.5 py-3 font-semibold whitespace-nowrap text-right">Credit/Debit</th>
-                <th className="px-3.5 py-3 font-semibold whitespace-nowrap text-right">Balance</th>
-              </tr>
-            </thead>
-            <tbody>
+          <Table
+            horizontalSpacing="sm"
+            verticalSpacing="xs"
+            styles={{
+              table: { fontSize: "0.8125rem" },
+              th: {
+                fontSize: "0.6875rem",
+                fontWeight: 600,
+                textTransform: "uppercase",
+                letterSpacing: "0.05em",
+                color: "var(--ink-muted)",
+                backgroundColor: "var(--surface-inset)",
+                borderBottom: "1px solid var(--border-subtle)",
+                whiteSpace: "nowrap"
+              },
+              td: {
+                borderColor: "var(--border-subtle)",
+                whiteSpace: "nowrap"
+              }
+            }}
+          >
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Driver</Table.Th>
+                <Table.Th ta="right">Gross Fare</Table.Th>
+                <Table.Th ta="right">Hours</Table.Th>
+                <Table.Th ta="right">Avg/Hr</Table.Th>
+                <Table.Th ta="right">CPH</Table.Th>
+                <Table.Th ta="right">Trips</Table.Th>
+                <Table.Th ta="right">Cash</Table.Th>
+                <Table.Th ta="right">Tolls</Table.Th>
+                <Table.Th ta="right">Credit/Debit</Table.Th>
+                <Table.Th ta="right">Balance</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
               {dayGroups.length === 0 ? (
-                <tr>
-                  <td colSpan={10} className="px-4 py-8 text-center text-sm text-[var(--ink-muted)]">
+                <Table.Tr>
+                  <Table.Td colSpan={10} className="py-8 text-center text-sm text-[var(--ink-muted)]">
                     No matching records found.
-                  </td>
-                </tr>
+                  </Table.Td>
+                </Table.Tr>
               ) : (
                 dayGroups.map((group) => (
                   <Fragment key={group.isoDate}>
-                    <tr className="bg-[#D4AF37]/10 border-y border-[#D4AF37]/30">
-                      <td colSpan={10} className="px-3.5 py-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="inline-flex items-center gap-2">
+                    <Table.Tr className="bg-[#D4AF37]/8 border-y border-[#D4AF37]/25">
+                      <Table.Td colSpan={10}>
+                        <div className="flex flex-wrap items-center justify-between gap-2 py-0.5">
+                          <Group gap="xs">
                             <Calendar className="h-3.5 w-3.5 text-[#856814] dark:text-[#F0DC82]" />
-                            <span className="font-semibold text-xs sm:text-sm text-[var(--ink-primary)]">
+                            <span className="font-semibold text-xs text-[var(--ink-primary)]">
                               {group.displayDate}
                             </span>
-                            <span className="rounded-full bg-[var(--surface-card)] border border-[var(--border-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-muted)]">
+                            <Badge size="xs" variant="default" radius="sm">
                               {group.rows.length} {group.rows.length === 1 ? "driver" : "drivers"}
-                            </span>
-                          </div>
+                            </Badge>
+                          </Group>
                           <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono tabular-nums text-[var(--ink-secondary)]">
                             <span>Gross: <strong className="text-[var(--ink-primary)]">{formatCurrency(group.gross)}</strong></span>
                             <span>Cash: <strong>{formatCurrency(group.cash)}</strong></span>
@@ -327,14 +365,14 @@ export function DailyBalancesPage({ refreshKey }: { refreshKey: number }) {
                             <span>{formatNumber(group.trips)} trips</span>
                           </div>
                         </div>
-                      </td>
-                    </tr>
+                      </Table.Td>
+                    </Table.Tr>
                     {group.rows.map((r, idx) => (
-                      <tr
+                      <Table.Tr
                         key={`${group.isoDate}_${r.driver}_${idx}`}
-                        className="border-b border-[var(--border-subtle)] hover:bg-[#D4AF37]/[0.05] transition-colors"
+                        className="hover:bg-[#D4AF37]/[0.04] transition-colors"
                       >
-                        <td className="px-3.5 py-2.5 pl-5 border-l-2 border-[#D4AF37]/50 font-medium text-[var(--ink-primary)] whitespace-nowrap">
+                        <Table.Td className="pl-5 border-l-2 border-[#D4AF37]/45 font-medium text-[var(--ink-primary)]">
                           <button
                             type="button"
                             onClick={() => openDriverProfile(r.driver)}
@@ -342,45 +380,45 @@ export function DailyBalancesPage({ refreshKey }: { refreshKey: number }) {
                           >
                             {r.driver}
                           </button>
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                        </Table.Td>
+                        <Table.Td ta="right" className="font-mono tabular-nums">
                           {formatCurrency(r.grossFare)}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                        </Table.Td>
+                        <Table.Td ta="right" className="font-mono tabular-nums">
                           {formatNumber(r.hours, 1)}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right font-mono tabular-nums text-[var(--ink-muted)] whitespace-nowrap">
+                        </Table.Td>
+                        <Table.Td ta="right" className="font-mono tabular-nums text-[var(--ink-muted)]">
                           {formatCurrency(r.driverAvgPerHour)}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right font-mono tabular-nums text-[var(--ink-muted)] whitespace-nowrap">
+                        </Table.Td>
+                        <Table.Td ta="right" className="font-mono tabular-nums text-[var(--ink-muted)]">
                           {formatNumber(r.cph, 2)}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                        </Table.Td>
+                        <Table.Td ta="right" className="font-mono tabular-nums">
                           {r.trips}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                        </Table.Td>
+                        <Table.Td ta="right" className="font-mono tabular-nums">
                           {formatCurrency(r.cash)}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                        </Table.Td>
+                        <Table.Td ta="right" className="font-mono tabular-nums">
                           {formatCurrency(r.tolls)}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                        </Table.Td>
+                        <Table.Td ta="right" className="font-mono tabular-nums">
                           {formatCurrency(r.creditDebit)}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right font-mono font-semibold tabular-nums whitespace-nowrap">
+                        </Table.Td>
+                        <Table.Td ta="right" className="font-mono font-semibold tabular-nums">
                           <span className={r.balance < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}>
                             {formatCurrency(r.balance)}
                           </span>
-                        </td>
-                      </tr>
+                        </Table.Td>
+                      </Table.Tr>
                     ))}
                   </Fragment>
                 ))
               )}
-            </tbody>
-          </table>
+            </Table.Tbody>
+          </Table>
         </div>
-      </div>
-    </div>
+      </Paper>
+    </Stack>
   );
 }

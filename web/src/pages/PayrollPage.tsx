@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { ActionIcon, Alert, Button, Group, Paper, Select, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { ActionIcon, Alert, Button, Group, Paper, Select, Stack, Table, Text } from "@mantine/core";
 import { ChevronLeft, ChevronRight, Columns3, CreditCard, FileText, Sparkles } from "lucide-react";
 import type { AdvanceRow, DriverPayslipDetail, WeeklyPayrollMeta, WeeklyPayrollResponse, WeeklySettingsRow } from "@shared/types/api";
 import { callPortalApi, getCachedPortalData } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useDriverDrawer } from "../context/DriverDrawerContext";
 import { DataTable, type DataTableColumn } from "../components/ui/DataTable";
-import { KpiCard } from "../components/ui/KpiCard";
+import { MetricStrip } from "../components/ui/MetricStrip";
 import { PageSkeleton } from "../components/ui/Skeleton";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { StatusBadge } from "../components/ui/StatusBadge";
@@ -417,39 +417,75 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
             </Paper>
           )}
 
-          <Group gap={4} wrap="wrap">
+          <div className="flex flex-wrap items-center gap-1 rounded-sm border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-0.5">
             <Button
               type="button"
               size="xs"
-              variant={tab === "settings" ? "filled" : "default"}
-              color={tab === "settings" ? "ayoahGold" : "gray"}
-              c={tab === "settings" ? "#171C24" : undefined}
+              variant={tab === "settings" ? "default" : "subtle"}
+              color="gray"
               onClick={() => setTab("settings")}
+              styles={
+                tab === "settings"
+                  ? {
+                      root: {
+                        backgroundColor: "var(--surface-card)",
+                        borderColor: "var(--border-subtle)",
+                        color: "var(--ink-primary)",
+                        borderBottom: "2px solid #D4AF37",
+                        fontWeight: 600
+                      }
+                    }
+                  : { root: { color: "var(--ink-muted)" } }
+              }
             >
               Payroll Audit ({data.settingsRows.length})
             </Button>
             <Button
               type="button"
               size="xs"
-              variant={tab === "advances" ? "filled" : "default"}
-              color={tab === "advances" ? "ayoahGold" : "gray"}
-              c={tab === "advances" ? "#171C24" : undefined}
+              variant={tab === "advances" ? "default" : "subtle"}
+              color="gray"
               onClick={() => setTab("advances")}
+              styles={
+                tab === "advances"
+                  ? {
+                      root: {
+                        backgroundColor: "var(--surface-card)",
+                        borderColor: "var(--border-subtle)",
+                        color: "var(--ink-primary)",
+                        borderBottom: "2px solid #D4AF37",
+                        fontWeight: 600
+                      }
+                    }
+                  : { root: { color: "var(--ink-muted)" } }
+              }
             >
               Advances ({data.advances.length})
             </Button>
             <Button
               type="button"
               size="xs"
-              variant={tab === "ledgers" ? "filled" : "default"}
-              color={tab === "ledgers" ? "ayoahGold" : "gray"}
-              c={tab === "ledgers" ? "#171C24" : undefined}
+              variant={tab === "ledgers" ? "default" : "subtle"}
+              color="gray"
               onClick={() => setTab("ledgers")}
               leftSection={<CreditCard className="h-3.5 w-3.5" />}
+              styles={
+                tab === "ledgers"
+                  ? {
+                      root: {
+                        backgroundColor: "var(--surface-card)",
+                        borderColor: "var(--border-subtle)",
+                        color: "var(--ink-primary)",
+                        borderBottom: "2px solid #D4AF37",
+                        fontWeight: 600
+                      }
+                    }
+                  : { root: { color: "var(--ink-muted)" } }
+              }
             >
               Loans &amp; Promos
             </Button>
-          </Group>
+          </div>
         </Group>
       </div>
 
@@ -467,12 +503,15 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
             </Alert>
           )}
 
-          <SimpleGrid cols={{ base: 2, lg: 4 }} spacing="md">
-            <KpiCard label="Total Driver Payout" value={formatCurrency(t.driverBalance)} sublabel={`${data.settingsRows.length} drivers`} accent />
-            <KpiCard label="Company Fee" value={formatCurrency(t.companyFee)} sublabel={`Weighted rate ${formatPercent(t.weightedRate, 1)}`} accent />
-            <KpiCard label="Loan Deductions" value={formatCurrency(t.loanDeduction)} sublabel={`${t.overrideCount} manual rate override(s)`} />
-            <KpiCard label="Advances + 3% Fee" value={formatCurrency(data.advancesTotals.totalDeduction)} sublabel={`Fee: ${formatCurrency(data.advancesTotals.fee)}`} />
-          </SimpleGrid>
+          <MetricStrip
+            columns={4}
+            items={[
+              { label: "Total Driver Payout", value: formatCurrency(t.driverBalance), sublabel: `${data.settingsRows.length} drivers`, accent: true },
+              { label: "Company Fee", value: formatCurrency(t.companyFee), sublabel: `Weighted rate ${formatPercent(t.weightedRate, 1)}`, accent: true },
+              { label: "Loan Deductions", value: formatCurrency(t.loanDeduction), sublabel: `${t.overrideCount} manual rate override(s)` },
+              { label: "Advances + 3% Fee", value: formatCurrency(data.advancesTotals.totalDeduction), sublabel: `Fee: ${formatCurrency(data.advancesTotals.fee)}` }
+            ]}
+          />
 
           {tab === "settings" ? (
             <DataTable
