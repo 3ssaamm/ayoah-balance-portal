@@ -25,20 +25,20 @@
 
 html.dark {
   color-scheme: dark;
-  --bg-chrome: #0B0D11;
-  --bg-canvas: #11141B;
-  --surface-card: #171B24;
-  --surface-table-head: #1E2430;
-  --surface-header: #0B0D11;
-  --surface-inset: #1F2532;
-  --surface-hover: #252C3B;
-  --surface-stripe: rgba(255, 255, 255, 0.025);
-  --border-subtle: rgba(255, 255, 255, 0.11);
-  --border-strong: rgba(255, 255, 255, 0.16);
+  --bg-chrome: #090A0C;
+  --bg-canvas: #0F1012;
+  --surface-card: #141518;
+  --surface-table-head: #1A1C20;
+  --surface-header: #090A0C;
+  --surface-inset: #191B1F;
+  --surface-hover: #202227;
+  --surface-stripe: rgba(255, 255, 255, 0.018);
+  --border-subtle: rgba(255, 255, 255, 0.085);
+  --border-strong: rgba(255, 255, 255, 0.125);
   --border-accent: rgba(212, 175, 55, 0.45);
   --ink-primary: #F7F8F8;
   --ink-secondary: #CBD2DC;
-  --ink-muted: #8E97A6;
+  --ink-muted: #8B909A;
   --brand-gold: #D4AF37;
   --brand-gold-text: #E5C558;
   --brand-gold-soft: rgba(212, 175, 55, 0.14);

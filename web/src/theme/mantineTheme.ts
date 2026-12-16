@@ -15,15 +15,15 @@ const ayoahGold: MantineColorsTuple = [
 
 const linearDark: MantineColorsTuple = [
   "#F7F8F8",
-  "#CBD2DC",
-  "#8E97A6",
-  "#5E6675",
-  "#283040",
-  "#1F2532",
-  "#171B24",
-  "#11141B",
-  "#0B0D11",
-  "#07090C"
+  "#CFD4DC",
+  "#8B909A",
+  "#5E636C",
+  "#272930",
+  "#1E2026",
+  "#141518",
+  "#0F1012",
+  "#090A0C",
+  "#060708"
 ];
 
 export const ayoahMantineTheme = createTheme({

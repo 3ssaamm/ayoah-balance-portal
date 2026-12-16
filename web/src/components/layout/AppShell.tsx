@@ -14,12 +14,12 @@ import {
   Monitor,
   Moon,
   PanelLeftClose,
-  PanelLeftOpen,
   RefreshCw,
   Search,
   Sun
 } from "lucide-react";
 import type { PortalRole } from "@shared/types/api";
+import ayoahMark from "../../assets/brand/ayoah-mark.png";
 import { PORTAL_ENV } from "../../config/env";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme, type ThemePreference } from "../../context/ThemeContext";
@@ -144,19 +144,20 @@ export function AppShell({
     return (
       <div className={`flex h-full flex-col justify-between ${isMini ? "px-1.5 py-3 items-center" : "px-2.5 py-3"} select-none`}>
         <div className={`space-y-3 ${isMini ? "w-full flex flex-col items-center" : ""}`}>
-          {/* Top brand + minimize/expand toggle */}
+          {/* Top brand + minimize toggle (shows AYOAH "A" mark when minimized; whole bar clickable to expand) */}
           {isMini ? (
-            <Tooltip label="Expand sidebar" position="right">
-              <ActionIcon
+            <Tooltip label="Click anywhere on bar to expand" position="right">
+              <button
                 type="button"
-                size="md"
-                variant="subtle"
-                color="gray"
                 aria-label="Expand sidebar"
-                onClick={toggleCollapsed}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleCollapsed();
+                }}
+                className="h-9 w-9 rounded-lg bg-[#2C333B] dark:bg-transparent flex items-center justify-center hover:bg-[var(--surface-hover)] transition-colors"
               >
-                <PanelLeftOpen className="h-4 w-4" />
-              </ActionIcon>
+                <img src={ayoahMark} alt="AYOAH" className="h-6 w-6 object-contain" />
+              </button>
             </Tooltip>
           ) : (
             <div className="flex items-center justify-between gap-1.5 px-1.5">
@@ -188,7 +189,10 @@ export function AppShell({
                   variant="subtle"
                   color="gray"
                   aria-label="Quick search"
-                  onClick={() => setPaletteOpen(true)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPaletteOpen(true);
+                  }}
                 >
                   <Search className="h-4 w-4" />
                 </ActionIcon>
@@ -221,7 +225,10 @@ export function AppShell({
                   key={item.to}
                   to={item.to}
                   end={item.to === "/"}
-                  onClick={onNavigate}
+                  onClick={(e) => {
+                    if (isMini) e.stopPropagation();
+                    onNavigate?.();
+                  }}
                   aria-label={isMini ? item.label : undefined}
                   className={({ isActive }) =>
                     isMini
@@ -270,7 +277,10 @@ export function AppShell({
                   variant="subtle"
                   color="gray"
                   aria-label="Refresh"
-                  onClick={onForceRefresh}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onForceRefresh();
+                  }}
                   disabled={isRefreshing}
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin text-[#D4AF37]" : ""}`} />
@@ -284,7 +294,10 @@ export function AppShell({
                 variant="subtle"
                 color="gray"
                 aria-label="Switch theme"
-                onClick={cycleTheme}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  cycleTheme();
+                }}
               >
                 {preference === "light" ? (
                   <Sun className="h-3.5 w-3.5" />
@@ -303,7 +316,10 @@ export function AppShell({
                   variant="subtle"
                   color="gray"
                   aria-label="Change password"
-                  onClick={() => setPasswordModalOpen(true)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPasswordModalOpen(true);
+                  }}
                 >
                   <KeyRound className="h-3.5 w-3.5" />
                 </ActionIcon>
@@ -316,7 +332,10 @@ export function AppShell({
                 variant="subtle"
                 color="gray"
                 aria-label="Sign out"
-                onClick={logout}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  logout();
+                }}
               >
                 <LogOut className="h-3.5 w-3.5" />
               </ActionIcon>
@@ -420,8 +439,12 @@ export function AppShell({
     <div className="min-h-screen flex flex-col lg:flex-row bg-[var(--bg-chrome)] text-[var(--ink-primary)]">
       {/* Desktop Full-Height Collapsible Sidebar Rail */}
       <aside
+        onClick={() => {
+          if (collapsed) toggleCollapsed();
+        }}
+        title={collapsed ? "Click to expand sidebar" : undefined}
         className={`hidden lg:block shrink-0 h-screen sticky top-0 transition-[width] duration-150 ${
-          collapsed ? "w-[60px]" : "w-[220px]"
+          collapsed ? "w-[60px] cursor-pointer" : "w-[220px]"
         }`}
       >
         {renderSidebar({ mini: collapsed })}
