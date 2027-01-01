@@ -834,6 +834,48 @@ async function fetchAuthUser(
   return extractAuthUser(rawUser);
 }
 
+async function fetchPrivateDispatchTabs(
+  fetchImpl: typeof fetch,
+  env: WorkerEnv,
+  fullBackfill: boolean
+): Promise<{ skipped?: boolean; ok: boolean; fileUpdated?: string | null; tabs?: unknown[] }> {
+  const dispatchUrl = String(env.DISPATCH_SYNC_EXEC_URL || "").trim();
+  const dispatchSecret = String(env.DISPATCH_SYNC_SECRET || "").trim();
+  if (!dispatchUrl || !dispatchSecret) {
+    return { skipped: true, ok: false };
+  }
+  try {
+    const res = await fetchImpl(dispatchUrl, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        action: "exportDispatchTabs",
+        syncSecret: dispatchSecret,
+        fullBackfill,
+        maxRecentTabs: fullBackfill ? 0 : 3
+      }),
+      redirect: "follow"
+    });
+    const text = await res.text();
+    const parsed = JSON.parse(text) as {
+      ok?: boolean;
+      data?: { fileUpdated?: string | null; tabs?: unknown[] };
+    };
+    if (!parsed?.ok || !Array.isArray(parsed.data?.tabs)) {
+      console.error("[worker-proxy] Private dispatch sync returned invalid payload.");
+      return { ok: false };
+    }
+    return {
+      ok: true,
+      fileUpdated: parsed.data.fileUpdated || null,
+      tabs: parsed.data.tabs
+    };
+  } catch (err) {
+    console.error("[worker-proxy] Private dispatch sync fetch failed:", err);
+    return { ok: false };
+  }
+}
+
 async function triggerGasSync(
   fetchImpl: typeof fetch,
   env: WorkerEnv,
@@ -851,18 +893,23 @@ async function triggerGasSync(
     };
   }
 
-  const upstream = await fetchImpl(gasUrl, {
-    method: "POST",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({
-      action: "syncSupabase",
-      payload: { ...payload, forceFullRebuild: action === "refreshIndex" },
-      proxySecret: String(env.PROXY_SECRET || "").trim(),
-      syncSecret,
-      trustedUser: user
+  const fullBackfill = action === "refreshIndex" || Boolean(payload.fullDispatchBackfill);
+  const [upstream, privateDispatch] = await Promise.all([
+    fetchImpl(gasUrl, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        action: "syncSupabase",
+        payload: { ...payload, forceFullRebuild: action === "refreshIndex" },
+        proxySecret: String(env.PROXY_SECRET || "").trim(),
+        syncSecret,
+        trustedUser: user
+      }),
+      redirect: "follow"
     }),
-    redirect: "follow"
-  });
+    fetchPrivateDispatchTabs(fetchImpl, env, fullBackfill)
+  ]);
+
   const text = await upstream.text();
   let gasRes: {
     ok: boolean;
@@ -891,6 +938,7 @@ async function triggerGasSync(
     };
   }
 
+  // Run main ingest first so portal_daily_months and Bonus summaries are fresh before merging private dispatch tabs.
   const edgeRes = await callPortalSyncEdge(fetchImpl, env, gasRes.data.ingestPayload);
   if (!edgeRes.ok) {
     return {
@@ -903,11 +951,33 @@ async function triggerGasSync(
     };
   }
 
+  let dispatchSynced = false;
+  let dispatchSyncMeta: Record<string, unknown> = {};
+  if (privateDispatch.ok && Array.isArray(privateDispatch.tabs) && privateDispatch.tabs.length > 0) {
+    try {
+      const dispatchEdge = await callPortalSyncEdge(fetchImpl, env, {
+        action: "ingest_dispatch",
+        fileUpdated: privateDispatch.fileUpdated || null,
+        tabs: privateDispatch.tabs
+      });
+      if (dispatchEdge.ok) {
+        dispatchSynced = true;
+        dispatchSyncMeta = dispatchEdge.data || {};
+      } else {
+        console.error("[worker-proxy] ingest_dispatch failed:", dispatchEdge.error);
+      }
+    } catch (err) {
+      console.error("[worker-proxy] ingest_dispatch threw:", err);
+    }
+  }
+
   return {
     ok: true,
     data: {
       ...(gasRes.data.summary || {}),
-      ...(edgeRes.data || {})
+      ...(edgeRes.data || {}),
+      ...dispatchSyncMeta,
+      dispatchSynced
     }
   };
 }

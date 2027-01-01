@@ -16,6 +16,9 @@ coverage/
 gas-backend/.clasp.json
 gas-backend/.clasp.*.json
 gas-backend/src/LocalProdBootstrap.js
+dispatch-sync/.clasp.json
+dispatch-sync/.clasp.*.json
+dispatch-sync/src/LocalDispatchBootstrap.js
 worker-proxy/wrangler.toml
 worker-proxy/wrangler.*.toml
 worker-proxy/.dev.vars

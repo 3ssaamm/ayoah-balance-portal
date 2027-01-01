@@ -53,6 +53,306 @@ interface DriverPayslipUpsert {
   synced_at?: string;
 }
 
+const DEFAULT_BONUS_LEADERS = new Set(["nour", "muhammad"]);
+const DEFAULT_BONUS_EXCLUDED = new Set(["mohanad"]);
+const EXCLUDED_DISPATCH_TIMESHEET_NAMES = ["abdulrahman", "abdelrahman", "abdo", "fares"];
+const FIXED_SCHEDULE_NOUR_DAILY_HOURS = 6;
+const DISPATCH_DAILY_OPERATING_WINDOW_HOURS = 20.0;
+const DISPATCH_AVG_CONCURRENT = 1.95;
+
+function roundToTwo(n: unknown): number {
+  return Math.round((Number(n) || 0) * 100) / 100;
+}
+
+function isExcludedDispatcherName(name: string): boolean {
+  const norm = String(name || "").trim().toLowerCase();
+  return EXCLUDED_DISPATCH_TIMESHEET_NAMES.some((sub) => norm.includes(sub));
+}
+
+function computeFixedNourMonthHours(year: number, monthOneBased: number, maxDayOfMonth?: number | null): number {
+  const daysInMonth = new Date(Date.UTC(year, monthOneBased, 0)).getUTCDate();
+  const limitDay =
+    typeof maxDayOfMonth === "number" && maxDayOfMonth > 0 && maxDayOfMonth < daysInMonth
+      ? Math.floor(maxDayOfMonth)
+      : daysInMonth;
+  let total = 0;
+  for (let day = 1; day <= limitDay; day++) {
+    const dow = new Date(Date.UTC(year, monthOneBased - 1, day)).getUTCDay();
+    if (dow >= 1 && dow <= 5) {
+      total += FIXED_SCHEDULE_NOUR_DAILY_HOURS;
+    }
+  }
+  return roundToTwo(total);
+}
+
+interface PrivateDispatchEmployee {
+  name: string;
+  totalWT: number;
+  totalOT: number;
+  rate: number;
+  baseComp: number;
+  isDR: boolean;
+}
+
+interface PrivateDispatchTab {
+  monthKey: string;
+  label: string;
+  sheetName: string;
+  employees: PrivateDispatchEmployee[];
+}
+
+interface BonusSummaryShape {
+  bonusUsdPool?: number;
+  grandTotalCredit?: number;
+  qualifiedEntriesCount?: number;
+  hasBonusSheet?: boolean;
+}
+
+interface StoredDailyMonthRow {
+  month_key: string;
+  label: string;
+  year: number;
+  month: number;
+  payload?: {
+    month?: { monthKey?: string; label?: string; year?: number; month?: number };
+    rows?: Array<{ isoDate?: string }>;
+    driverSummaries?: Array<{ driver?: string; hours?: number; trips?: number }>;
+    totals?: { hours?: number; trips?: number };
+    bonusSummary?: BonusSummaryShape;
+  };
+}
+
+function buildDispatchPayrollPayloadFromTab(
+  tab: PrivateDispatchTab,
+  fileUpdated: string | null,
+  bonusSummary?: BonusSummaryShape | null
+): Record<string, unknown> {
+  const sourceEmployees = (tab.employees || []).map((emp) => ({
+    name: String(emp.name || "").trim(),
+    isDR: Boolean(emp.isDR),
+    isSelfCalculated: false,
+    note: undefined as string | undefined,
+    totalWT: roundToTwo(emp.totalWT),
+    totalOT: roundToTwo(emp.totalOT),
+    rate: roundToTwo(emp.rate),
+    baseComp: roundToTwo(emp.baseComp)
+  })).filter((e) => Boolean(e.name));
+
+  const hasNour = sourceEmployees.some((emp) => emp.name.toLowerCase() === "nour");
+  if (!hasNour) {
+    sourceEmployees.unshift({
+      name: "Nour",
+      isDR: false,
+      isSelfCalculated: true,
+      note: "Self-calc (~6h/day, 5d/wk)",
+      totalWT: 0,
+      totalOT: 0,
+      rate: 0,
+      baseComp: 0
+    });
+  }
+
+  let grandWT = 0;
+  let grandOT = 0;
+  let grandBase = 0;
+
+  const employees = sourceEmployees.map((emp) => {
+    const lower = emp.name.toLowerCase();
+    const isLeader = DEFAULT_BONUS_LEADERS.has(lower);
+    const isExcluded = DEFAULT_BONUS_EXCLUDED.has(lower);
+    const displayWT = emp.isDR ? roundToTwo(emp.totalWT * 0.5) : roundToTwo(emp.totalWT);
+    grandWT = roundToTwo(grandWT + displayWT);
+    grandOT = roundToTwo(grandOT + emp.totalOT);
+    grandBase = roundToTwo(grandBase + emp.baseComp);
+    return {
+      name: emp.name,
+      isDR: emp.isDR,
+      isSelfCalculated: emp.isSelfCalculated,
+      ...(emp.note ? { note: emp.note } : {}),
+      totalWT: emp.totalWT,
+      displayWT,
+      totalOT: emp.totalOT,
+      rate: emp.rate,
+      baseComp: emp.baseComp,
+      isLeader,
+      isExcludedFromBonus: isExcluded,
+      bonus: 0,
+      totalComp: emp.baseComp
+    };
+  });
+
+  const bonusUsdPool = bonusSummary ? Math.max(0, Number(bonusSummary.bonusUsdPool || 0)) : 0;
+  const bonusSource = bonusSummary && bonusSummary.hasBonusSheet ? "daily_balance_bonus_sheet" : "manual";
+
+  return {
+    periodKey: tab.monthKey,
+    label: tab.label || tab.sheetName,
+    sheetName: tab.sheetName,
+    modifiedTime: fileUpdated,
+    bonusUsdPool,
+    bonusSource,
+    ...(bonusSummary && typeof bonusSummary.grandTotalCredit === "number"
+      ? { bonusSheetGrandTotal: bonusSummary.grandTotalCredit }
+      : {}),
+    ...(bonusSummary && typeof bonusSummary.qualifiedEntriesCount === "number"
+      ? { bonusQualifiedCount: bonusSummary.qualifiedEntriesCount }
+      : {}),
+    usdToEgpRate: 0,
+    totalEgpPool: 0,
+    employees,
+    totals: {
+      totalWT: grandWT,
+      totalOT: grandOT,
+      baseComp: grandBase,
+      bonus: 0,
+      totalComp: grandBase
+    },
+    committedAt: null
+  };
+}
+
+function buildEfficiencyPayloadFromLabor(
+  meta: { monthKey: string; label: string; year: number; month: number },
+  totalDriverHours: number,
+  totalTrips: number,
+  driverSummaries: Array<{ driver?: string; hours?: number; trips?: number }>,
+  labor: {
+    standardHours: number;
+    overtimeHours: number;
+    source: string;
+    label: string;
+    dispatcherBreakdown: Array<{
+      name: string;
+      regularHours: number;
+      overtimeHours: number;
+      totalHours: number;
+      source: string;
+    }>;
+  }
+): Record<string, unknown> {
+  const daysInMonth = new Date(Date.UTC(meta.year, meta.month, 0)).getUTCDate();
+  const safeDriverHours = roundToTwo(totalDriverHours);
+  const standardDispatchHours = roundToTwo(labor.standardHours);
+  const overtimeHours = roundToTwo(labor.overtimeHours);
+  const totalDispatchHours = roundToTwo(standardDispatchHours + overtimeHours);
+
+  const fleetDispatchRatio = safeDriverHours > 0 ? Number((totalDispatchHours / safeDriverHours).toFixed(4)) : 0;
+  const supportMinsPerRoadHour = roundToTwo(fleetDispatchRatio * 60);
+  const driverLeverageRatio = totalDispatchHours > 0 ? Number((safeDriverHours / totalDispatchHours).toFixed(2)) : 0;
+  const estConcurrentCars =
+    safeDriverHours > 0 ? Number((safeDriverHours / daysInMonth / DISPATCH_DAILY_OPERATING_WINDOW_HOURS).toFixed(2)) : 0;
+  const liveCarsPerDispatcher =
+    estConcurrentCars > 0 ? Number((estConcurrentCars / DISPATCH_AVG_CONCURRENT).toFixed(2)) : 0;
+
+  const drivers = (driverSummaries || []).map((d) => {
+    const hrs = roundToTwo(d.hours || 0);
+    const trips = Number(d.trips || 0);
+    const sharePct = safeDriverHours > 0 ? Number(((hrs / safeDriverHours) * 100).toFixed(1)) : 0;
+    const allocDisp = roundToTwo(hrs * fleetDispatchRatio);
+    return {
+      driverName: String(d.driver || ""),
+      driverHours: hrs,
+      shareOfFleetPct: sharePct,
+      allocatedDispatchHours: allocDisp,
+      completedTrips: trips,
+      tripsPerDriverHour: hrs > 0 ? Number((trips / hrs).toFixed(2)) : 0,
+      tripsPerDispatchHour: allocDisp > 0 ? Number((trips / allocDisp).toFixed(2)) : 0
+    };
+  });
+
+  return {
+    monthKey: meta.monthKey,
+    label: meta.label,
+    year: meta.year,
+    month: meta.month,
+    daysInMonth,
+    laborSource: labor.source,
+    laborSourceLabel: labor.label,
+    totalDriverHours: safeDriverHours,
+    standardDispatchHours,
+    overtimeHours,
+    totalDispatchHours,
+    fleetDispatchRatio,
+    supportMinsPerRoadHour,
+    driverLeverageRatio,
+    estConcurrentCars,
+    liveCarsPerDispatcher,
+    operatingWindowHours: DISPATCH_DAILY_OPERATING_WINDOW_HOURS,
+    avgConcurrentDispatchers: DISPATCH_AVG_CONCURRENT,
+    totalTrips,
+    dispatcherBreakdown: labor.dispatcherBreakdown,
+    drivers
+  };
+}
+
+function buildTimesheetLaborFromTab(
+  tab: PrivateDispatchTab,
+  year: number,
+  monthOneBased: number,
+  maxDayOfMonth?: number | null
+): {
+  standardHours: number;
+  overtimeHours: number;
+  source: string;
+  label: string;
+  dispatcherBreakdown: Array<{
+    name: string;
+    regularHours: number;
+    overtimeHours: number;
+    totalHours: number;
+    source: string;
+  }>;
+} {
+  let wtSum = 0;
+  let otSum = 0;
+  let hasNour = false;
+  const breakdown: Array<{
+    name: string;
+    regularHours: number;
+    overtimeHours: number;
+    totalHours: number;
+    source: string;
+  }> = [];
+
+  for (const emp of tab.employees || []) {
+    if (emp.isDR || isExcludedDispatcherName(emp.name)) continue;
+    const regHrs = roundToTwo(emp.totalWT || 0);
+    const otHrs = roundToTwo(emp.totalOT || 0);
+    wtSum += regHrs;
+    otSum += otHrs;
+    breakdown.push({
+      name: String(emp.name || "").trim(),
+      regularHours: regHrs,
+      overtimeHours: otHrs,
+      totalHours: roundToTwo(regHrs + otHrs),
+      source: "Timesheet"
+    });
+    if (String(emp.name || "").trim().toLowerCase() === "nour") {
+      hasNour = true;
+    }
+  }
+
+  if (!hasNour) {
+    const nourHrs = computeFixedNourMonthHours(year, monthOneBased, maxDayOfMonth);
+    wtSum += nourHrs;
+    breakdown.push({
+      name: "Nour",
+      regularHours: nourHrs,
+      overtimeHours: 0,
+      totalHours: nourHrs,
+      source: "Fixed Schedule (6h/day, 5d/wk · Self-calc)"
+    });
+  }
+
+  return {
+    standardHours: roundToTwo(wtSum),
+    overtimeHours: roundToTwo(otSum),
+    source: "timesheet",
+    label: `Timesheet (${tab.sheetName}) + Fixed Nour (6h/day, 5d/wk)`,
+    dispatcherBreakdown: breakdown
+  };
+}
+
 const VALID_ROLES = new Set(["owner", "admin", "ops", "dispatcher", "driver"]);
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -781,6 +1081,134 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(200, { ok: true, data: { loggedAt: nowIso } });
     }
 
+    if (action === "ingest_dispatch") {
+      const fileUpdated = body.fileUpdated ? String(body.fileUpdated) : nowIso;
+      const rawTabs = Array.isArray(body.tabs) ? (body.tabs as PrivateDispatchTab[]) : [];
+      const tabs = rawTabs.filter((t) => t && typeof t.monthKey === "string" && t.monthKey.trim() && Array.isArray(t.employees));
+      if (tabs.length === 0) {
+        return jsonResponse(200, {
+          ok: true,
+          data: { syncedAt: nowIso, dispatchPayrollsUpserted: 0, dispatchEfficiencyUpserted: 0 }
+        });
+      }
+
+      const monthKeys = Array.from(new Set(tabs.map((t) => t.monthKey.trim())));
+      const inList = monthKeys.map((k) => `"${k.replace(/"/g, "")}"`).join(",");
+      const dailyRes = await fetch(
+        `${supabaseUrl}/rest/v1/portal_daily_months?month_key=in.(${encodeURIComponent(inList)})&select=month_key,label,year,month,payload`,
+        { headers: serviceHeaders(serviceKey) }
+      );
+      const dailyByKey = new Map<string, StoredDailyMonthRow>();
+      if (dailyRes.ok) {
+        const dRows = (await dailyRes.json()) as StoredDailyMonthRow[];
+        for (const row of dRows) {
+          dailyByKey.set(row.month_key, row);
+        }
+      }
+
+      const now = new Date();
+      const curYear = now.getUTCFullYear();
+      const curMonth = now.getUTCMonth() + 1;
+
+      const payrollRows: DispatchPayrollUpsert[] = [];
+      const effRows: DispatchEfficiencyUpsert[] = [];
+
+      for (const tab of tabs) {
+        const mk = tab.monthKey.trim();
+        const dailyRow = dailyByKey.get(mk);
+        const bonusSummary = dailyRow?.payload?.bonusSummary || null;
+
+        payrollRows.push({
+          period_key: mk,
+          label: String(tab.label || tab.sheetName || mk),
+          modified_time: fileUpdated,
+          payload: buildDispatchPayrollPayloadFromTab(tab, fileUpdated, bonusSummary),
+          synced_at: nowIso
+        });
+
+        if (dailyRow?.payload) {
+          const year = Number(dailyRow.year || dailyRow.payload.month?.year || mk.slice(0, 4));
+          const month = Number(dailyRow.month || dailyRow.payload.month?.month || mk.slice(5, 7));
+          const label = String(dailyRow.label || dailyRow.payload.month?.label || tab.label || mk);
+
+          let maxDayOfMonth: number | null = null;
+          if (year === curYear && month === curMonth && Array.isArray(dailyRow.payload.rows) && dailyRow.payload.rows.length > 0) {
+            let maxIso = "";
+            for (const r of dailyRow.payload.rows) {
+              const iso = String(r?.isoDate || "");
+              if (iso.startsWith(`${mk}-`) && iso > maxIso) maxIso = iso;
+            }
+            if (maxIso.length === 10) {
+              const parsedDay = parseInt(maxIso.slice(8, 10), 10);
+              if (!Number.isNaN(parsedDay) && parsedDay > 0) maxDayOfMonth = parsedDay;
+            }
+          }
+
+          const labor = buildTimesheetLaborFromTab(tab, year, month, maxDayOfMonth);
+          const effPayload = buildEfficiencyPayloadFromLabor(
+            { monthKey: mk, label, year, month },
+            Number(dailyRow.payload.totals?.hours || 0),
+            Number(dailyRow.payload.totals?.trips || 0),
+            dailyRow.payload.driverSummaries || [],
+            labor
+          );
+          effRows.push({
+            month_key: mk,
+            label,
+            year,
+            month,
+            payload: effPayload,
+            synced_at: nowIso
+          });
+        }
+      }
+
+      const dispatchPayrollsUpserted = await upsertRest(
+        supabaseUrl,
+        serviceKey,
+        "portal_dispatch_payrolls",
+        "period_key",
+        payrollRows
+      );
+      const dispatchEfficiencyUpserted = await upsertRest(
+        supabaseUrl,
+        serviceKey,
+        "portal_dispatch_efficiency",
+        "month_key",
+        effRows
+      );
+
+      // Clear any stale "Working Time spreadsheet is not shared" warning from portal_sync_status.
+      const statusRes = await fetch(
+        `${supabaseUrl}/rest/v1/portal_sync_status?id=eq.1&select=last_error&limit=1`,
+        { headers: serviceHeaders(serviceKey) }
+      );
+      if (statusRes.ok) {
+        const sRows = (await statusRes.json()) as Array<{ last_error?: string | null }>;
+        const currentErr = String(sRows?.[0]?.last_error || "");
+        if (currentErr.includes("Working Time spreadsheet is not shared")) {
+          const remaining = currentErr
+            .split("|")
+            .map((p) => p.trim())
+            .filter((p) => p && !p.includes("Working Time spreadsheet is not shared"));
+          await fetch(`${supabaseUrl}/rest/v1/portal_sync_status?id=eq.1`, {
+            method: "PATCH",
+            headers: serviceHeaders(serviceKey, { Prefer: "return=minimal" }),
+            body: JSON.stringify({ last_error: remaining.length > 0 ? remaining.join(" | ") : null })
+          });
+        }
+      }
+
+      return jsonResponse(200, {
+        ok: true,
+        data: {
+          syncedAt: nowIso,
+          dispatchPayrollsUpserted,
+          dispatchEfficiencyUpserted
+        }
+      });
+    }
+
     if (action === "ingest") {
       const snapshots = Array.isArray(body.snapshots) ? (body.snapshots as SnapshotUpsert[]) : [];
       const dailyMonths = Array.isArray(body.dailyMonths) ? (body.dailyMonths as DailyMonthUpsert[]) : [];
@@ -811,12 +1239,80 @@ Deno.serve(async (req: Request) => {
         "week_key",
         weeklyPayrolls.map((w) => ({ ...w, synced_at: nowIso }))
       );
+      // Protect real timesheet-backed dispatchEfficiency rows from being overwritten by calendar_fallback from info@ayoahgo.com.
+      const protectedDispatchEff: DispatchEfficiencyUpsert[] = dispatchEfficiency.slice();
+      const fallbackKeys = Array.from(
+        new Set(
+          protectedDispatchEff
+            .filter((de) => (de?.payload as Record<string, unknown> | undefined)?.laborSource === "calendar_fallback")
+            .map((de) => String(de.month_key || "").trim())
+            .filter(Boolean)
+        )
+      );
+      if (fallbackKeys.length > 0) {
+        const inList = fallbackKeys.map((k) => `"${k.replace(/"/g, "")}"`).join(",");
+        const existingEffRes = await fetch(
+          `${supabaseUrl}/rest/v1/portal_dispatch_efficiency?month_key=in.(${encodeURIComponent(inList)})&select=month_key,payload`,
+          { headers: serviceHeaders(serviceKey) }
+        );
+        if (existingEffRes.ok) {
+          const existingRows = (await existingEffRes.json()) as Array<{
+            month_key: string;
+            payload?: Record<string, unknown>;
+          }>;
+          const existingTsByKey = new Map<string, Record<string, unknown>>();
+          for (const ex of existingRows) {
+            if (ex?.payload?.laborSource === "timesheet") {
+              existingTsByKey.set(ex.month_key, ex.payload);
+            }
+          }
+          for (let i = 0; i < protectedDispatchEff.length; i++) {
+            const de = protectedDispatchEff[i];
+            const inc = (de.payload || {}) as Record<string, unknown>;
+            const prevTs = existingTsByKey.get(de.month_key);
+            if (inc.laborSource === "calendar_fallback" && prevTs) {
+              const incDrivers = Array.isArray(inc.drivers)
+                ? (inc.drivers as Array<{ driverName?: string; driverHours?: number; completedTrips?: number }>).map((d) => ({
+                    driver: d.driverName,
+                    hours: d.driverHours,
+                    trips: d.completedTrips
+                  }))
+                : [];
+              protectedDispatchEff[i] = {
+                ...de,
+                payload: buildEfficiencyPayloadFromLabor(
+                  { monthKey: de.month_key, label: de.label, year: de.year, month: de.month },
+                  Number(inc.totalDriverHours || 0),
+                  Number(inc.totalTrips || 0),
+                  incDrivers,
+                  {
+                    standardHours: Number(prevTs.standardDispatchHours || 0),
+                    overtimeHours: Number(prevTs.overtimeHours || 0),
+                    source: "timesheet",
+                    label: String(prevTs.laborSourceLabel || "Timesheet"),
+                    dispatcherBreakdown: Array.isArray(prevTs.dispatcherBreakdown)
+                      ? (prevTs.dispatcherBreakdown as Array<{
+                          name: string;
+                          regularHours: number;
+                          overtimeHours: number;
+                          totalHours: number;
+                          source: string;
+                        }>)
+                      : []
+                  }
+                )
+              };
+            }
+          }
+        }
+      }
+
       const dispatchEfficiencyUpserted = await upsertRest(
         supabaseUrl,
         serviceKey,
         "portal_dispatch_efficiency",
         "month_key",
-        dispatchEfficiency.map((de) => ({ ...de, synced_at: nowIso }))
+        protectedDispatchEff.map((de) => ({ ...de, synced_at: nowIso }))
       );
       const dispatchPayrollsUpserted = await upsertRest(
         supabaseUrl,

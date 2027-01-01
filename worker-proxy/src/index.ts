@@ -9,6 +9,8 @@ export interface WorkerEnv {
   SUPABASE_PUBLISHABLE_KEY?: string;
   SUPABASE_SYNC_URL?: string;
   SUPABASE_SYNC_SECRET?: string;
+  DISPATCH_SYNC_EXEC_URL?: string;
+  DISPATCH_SYNC_SECRET?: string;
 }
 
 const CACHEABLE_ACTIONS = new Set([

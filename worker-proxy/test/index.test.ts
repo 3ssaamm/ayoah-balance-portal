@@ -829,4 +829,79 @@ describe("Cloudflare Worker Proxy", () => {
     expect(json.data.availableMonths.map((m) => m.monthKey)).toEqual(["2027-01", "2026-12"]);
     expect(json.data.drivers).toEqual(["Driver A", "Driver B"]);
   });
+
+  it("syncSupabase calls private dispatch sync in parallel and ingests main payload before ingest_dispatch", async () => {
+    const sbEnv: WorkerEnv = {
+      ...ENV,
+      SUPABASE_URL: "https://proj.supabase.co",
+      SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test",
+      SUPABASE_SYNC_URL: "https://proj.supabase.co/functions/v1/portal-sync",
+      SUPABASE_SYNC_SECRET: "sync_secret_test_value_123",
+      DISPATCH_SYNC_EXEC_URL: "https://script.google.com/macros/s/PRIVATE_DISPATCH/exec",
+      DISPATCH_SYNC_SECRET: "private_dispatch_secret_456"
+    };
+    const ownerJwt = "header." + btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })) + ".sig";
+    const callOrder: string[] = [];
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes("/auth/v1/user")) {
+        return new Response(
+          JSON.stringify({ id: "u1", email: "owner@ayoahgo.com", app_metadata: { role: "owner", display_name: "Owner" } }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("PRIVATE_DISPATCH")) {
+        callOrder.push("private_dispatch");
+        const sent = JSON.parse(String(init?.body || "{}"));
+        expect(sent.syncSecret).toBe("private_dispatch_secret_456");
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            data: {
+              fileUpdated: "2027-01-01T18:10:18.588Z",
+              tabs: [
+                {
+                  monthKey: "2026-12",
+                  label: "December 2026",
+                  sheetName: "December 26",
+                  employees: [{ name: "Muhammad", totalWT: 205, totalOT: 7.5, rate: 83.14, baseComp: 17667.44, isDR: false }]
+                }
+              ]
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("script.google.com")) {
+        callOrder.push("main_gas");
+        return new Response(
+          JSON.stringify({ ok: true, data: { ingestPayload: { action: "ingest", snapshots: [] }, summary: { indexedMonths: 18 } } }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/functions/v1/portal-sync")) {
+        const sent = JSON.parse(String(init?.body || "{}")) as { action: string };
+        callOrder.push(`edge:${sent.action}`);
+        return new Response(JSON.stringify({ ok: true, data: { syncedAt: "2027-01-01T19:20:00Z" } }), { status: 200 });
+      }
+      return new Response("[]", { status: 200 });
+    };
+
+    const res = await handleWorkerRequest(
+      new Request("https://proxy.example.com/", {
+        method: "POST",
+        headers: { Origin: "http://localhost:5173", Authorization: `Bearer ${ownerJwt}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "syncSupabase", payload: {} })
+      }),
+      sbEnv,
+      { fetchFn: mockFetch }
+    );
+    const json = (await res.json()) as { ok: boolean; data: { dispatchSynced?: boolean } };
+    expect(json.ok).toBe(true);
+    expect(json.data.dispatchSynced).toBe(true);
+    expect(callOrder.includes("main_gas")).toBe(true);
+    expect(callOrder.includes("private_dispatch")).toBe(true);
+    expect(callOrder.indexOf("edge:ingest")).toBeLessThan(callOrder.indexOf("edge:ingest_dispatch"));
+  });
 });

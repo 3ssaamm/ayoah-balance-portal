@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import analytics from "../src/DispatchAnalyticsService.js";
 import paySvc from "../src/DispatchPayrollService.js";
+import privateDispatch from "../../dispatch-sync/src/Code.js";
 
 describe("DispatchAnalyticsService.js — V2 Pillar D Dispatch Efficiency & Performance KPIs", () => {
   it("computes exact calendar dispatch hours (M/T/W/F=36, Thu=26, Sat=10, Sun=0 with Nour 6h/day)", () => {
@@ -131,5 +132,48 @@ describe("DispatchPayrollService.js — V2 Pillar E EGP Bonus Distribution", () 
     expect(nour.bonus).toBe(2000);
     expect(nour.totalComp).toBe(2000);
     expect(res.totals.bonus).toBe(5000);
+  });
+});
+
+describe("dispatch-sync/src/Code.js — Private Working Hours Parser", () => {
+  it("parses exact December 26 grid with currency strings, OT, and DR rows", () => {
+    expect(privateDispatch.normalizeSheetMonthKey("December 26")).toBe("2026-12");
+    expect(privateDispatch.normalizeSheetMonthKey("January 27")).toBe("2027-01");
+    expect(privateDispatch.normalizeSheetMonthKey("Settings")).toBeNull();
+
+    const grid = [
+      ["Date", "Muhammad WT", "Muhammad OT", "Mariam WT", "Mariam OT", "Abdulrahman DR", "", "MANAGEMENT SUMMARY"],
+      ["Tuesday,  1", "0.0", "0.0", "6.0", "0.0", "3", "", "ignored"],
+      ["TOTAL", "205.0", "7.5", "126.0", "3.5", "60", "", "999"],
+      ["Hour Rate", "£83.14", "", "£46.19", "", "£25.00", "", ""],
+      ["Compensation", "£17,667.44", "", "£5,981.52", "", "£1,500.00", "", ""]
+    ];
+
+    const parsed = privateDispatch.parseWorkingTimeSheetTab(grid, "December 26");
+    expect(parsed.employees).toHaveLength(3);
+    expect(parsed.employees[0]).toEqual({
+      name: "Muhammad",
+      totalWT: 205,
+      totalOT: 7.5,
+      rate: 83.14,
+      baseComp: 17667.44,
+      isDR: false
+    });
+    expect(parsed.employees[1]).toEqual({
+      name: "Mariam",
+      totalWT: 126,
+      totalOT: 3.5,
+      rate: 46.19,
+      baseComp: 5981.52,
+      isDR: false
+    });
+    expect(parsed.employees[2]).toEqual({
+      name: "Abdulrahman",
+      totalWT: 60,
+      totalOT: 0,
+      rate: 25,
+      baseComp: 1500,
+      isDR: true
+    });
   });
 });
