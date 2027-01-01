@@ -421,7 +421,33 @@ function buildLedgersResponse(): LoansAndPromosResponse {
   };
 }
 
-function buildFleetOverviewResponse(period: OverviewPeriod = "this_month"): FleetOverviewResponse {
+const MOCK_MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MOCK_ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function mockAddDaysIso(iso: string, deltaDays: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  const yy = dt.getUTCFullYear();
+  const mm = dt.getUTCMonth() + 1;
+  const dd = dt.getUTCDate();
+  return `${yy}-${mm < 10 ? "0" : ""}${mm}-${dd < 10 ? "0" : ""}${dd}`;
+}
+
+function mockFormatRangeLabel(startIso: string, endIso: string): string {
+  const fmt = (iso: string, includeYear: boolean) => {
+    const [y, m, d] = iso.split("-");
+    const mon = MOCK_MONTH_SHORT[Number(m) - 1] || m;
+    return includeYear ? `${mon} ${Number(d)}, ${y}` : `${mon} ${Number(d)}`;
+  };
+  if (startIso === endIso) return fmt(startIso, true);
+  if (startIso.slice(0, 4) === endIso.slice(0, 4)) return `${fmt(startIso, false)} – ${fmt(endIso, true)}`;
+  return `${fmt(startIso, true)} – ${fmt(endIso, true)}`;
+}
+
+function buildFleetOverviewResponse(
+  period: OverviewPeriod = "this_month",
+  customRange?: { startDate?: string; endDate?: string }
+): FleetOverviewResponse {
   const byDayMap = new Map<string, RollupPoint>();
   const monthlySeries: RollupPoint[] = [];
 
@@ -462,10 +488,35 @@ function buildFleetOverviewResponse(period: OverviewPeriod = "this_month"): Flee
   const dailySeries = Array.from(byDayMap.values()).sort((a, b) => a.period.localeCompare(b.period));
   const allRows = [...(ALL_MONTH_ROWS["2026-10"] || []), ...(ALL_MONTH_ROWS["2026-11"] || []), ...(ALL_MONTH_ROWS["2026-12"] || [])];
 
+  let effectivePeriod: OverviewPeriod = period;
+  let normalizedCustomRange: { startDate: string; endDate: string } | null = null;
   let periodLabel = "December 2026";
   let targetRows = ALL_MONTH_ROWS["2026-12"] || [];
   let compareRows = ALL_MONTH_ROWS["2026-11"] || [];
-  if (period === "last_month") {
+  if (period === "custom") {
+    const rawStart = String(customRange?.startDate || "").trim();
+    const rawEnd = String(customRange?.endDate || "").trim();
+    const validStart = MOCK_ISO_RE.test(rawStart) ? rawStart : "";
+    const validEnd = MOCK_ISO_RE.test(rawEnd) ? rawEnd : "";
+    if (validStart || validEnd) {
+      let start = validStart || validEnd;
+      let end = validEnd || validStart;
+      if (start > end) {
+        const tmp = start;
+        start = end;
+        end = tmp;
+      }
+      normalizedCustomRange = { startDate: start, endDate: end };
+      periodLabel = mockFormatRangeLabel(start, end);
+      const spanDays = Math.max(1, Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000) + 1);
+      const compareEnd = mockAddDaysIso(start, -1);
+      const compareStart = mockAddDaysIso(compareEnd, -(spanDays - 1));
+      compareRows = allRows.filter((r) => r.isoDate >= compareStart && r.isoDate <= compareEnd);
+      targetRows = allRows.filter((r) => r.isoDate >= start && r.isoDate <= end);
+    } else {
+      effectivePeriod = "this_month";
+    }
+  } else if (period === "last_month") {
     periodLabel = "November 2026";
     targetRows = ALL_MONTH_ROWS["2026-11"] || [];
     compareRows = ALL_MONTH_ROWS["2026-10"] || [];
@@ -556,8 +607,9 @@ function buildFleetOverviewResponse(period: OverviewPeriod = "this_month"): Flee
   };
 
   return {
-    period,
+    period: effectivePeriod,
     periodLabel,
+    customRange: normalizedCustomRange,
     kpis: {
       totalCredit: cur.gross,
       cashCollected: cur.cash,
@@ -973,7 +1025,19 @@ export async function handleMockRequest<T>(
     };
   }
 
-  if (action === "overview") return { ok: true, data: buildFleetOverviewResponse((payload.period as OverviewPeriod) || "this_month") as unknown as T, meta };
+  if (action === "overview") {
+    const reqPeriod = (payload.period as OverviewPeriod) || "this_month";
+    return {
+      ok: true,
+      data: buildFleetOverviewResponse(
+        reqPeriod,
+        reqPeriod === "custom"
+          ? { startDate: payload.startDate as string | undefined, endDate: payload.endDate as string | undefined }
+          : undefined
+      ) as unknown as T,
+      meta
+    };
+  }
   if (action === "driverProfile") {
     return { ok: true, data: buildMockDriverProfile(String(payload.driverName || "Marcus Vance")) as unknown as T, meta };
   }

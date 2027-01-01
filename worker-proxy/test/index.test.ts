@@ -904,4 +904,81 @@ describe("Cloudflare Worker Proxy", () => {
     expect(callOrder.includes("private_dispatch")).toBe(true);
     expect(callOrder.indexOf("edge:ingest")).toBeLessThan(callOrder.indexOf("edge:ingest_dispatch"));
   });
+
+  it("computeOverviewForPeriod supports custom date ranges and single-day selection with prior-window deltas", () => {
+    const baseSnapshot: FleetOverviewResponse = {
+      kpis: {
+        totalCredit: 0,
+        cashCollected: 0,
+        driversTotalBalance: 0,
+        fleetCommission: 0,
+        totalTrips: 0,
+        totalHours: 0,
+        activeLoansOutstanding: 0,
+        activeLoansCount: 0,
+        creditDeltaPct: null,
+        commissionDeltaPct: null,
+        tripsDeltaPct: null
+      },
+      dailySeries: [],
+      monthlySeries: [],
+      yearlySeries: [],
+      activeWeekSnapshot: null,
+      freshness: {
+        lastIndexedAt: "2027-01-01T00:00:00Z",
+        activeMonthUpdatedAt: "2027-01-01T00:00:00Z",
+        monthsIndexed: 1,
+        weeksIndexed: 1,
+        latestDailyDate: "2026-12-04",
+        source: "incremental_daily_balance"
+      }
+    };
+
+    const decMonth: DailyBalanceMonthResponse = {
+      month: {
+        monthKey: "2026-12",
+        label: "December 2026",
+        year: 2026,
+        month: 12,
+        fileName: "December - Drivers Daily Balance",
+        modifiedTime: "2026-12-05T00:00:00Z"
+      },
+      availableMonths: [],
+      drivers: ["Driver A", "Driver B"],
+      rows: [
+        { isoDate: "2026-12-01", rawDateLabel: "Tue, 01", driver: "Driver A", grossFare: 100, hours: 5, driverAvgPerHour: 20, cph: 20, trips: 4, cash: 10, tolls: 0, creditDebit: 0, balance: 80, anomalies: [] },
+        { isoDate: "2026-12-02", rawDateLabel: "Wed, 02", driver: "Driver B", grossFare: 200, hours: 8, driverAvgPerHour: 25, cph: 25, trips: 6, cash: 20, tolls: 0, creditDebit: 0, balance: 160, anomalies: [] },
+        { isoDate: "2026-12-03", rawDateLabel: "Thu, 03", driver: "Driver A", grossFare: 300, hours: 10, driverAvgPerHour: 30, cph: 30, trips: 10, cash: 30, tolls: 0, creditDebit: 0, balance: 240, anomalies: [] },
+        { isoDate: "2026-12-04", rawDateLabel: "Fri, 04", driver: "Driver B", grossFare: 150, hours: 5, driverAvgPerHour: 30, cph: 30, trips: 5, cash: 15, tolls: 0, creditDebit: 0, balance: 120, anomalies: [] }
+      ],
+      driverSummaries: [],
+      totals: { grossFare: 750, hours: 28, trips: 25, cash: 75, tolls: 0, creditDebit: 0, balance: 600, fleetCommission: 75, anomalyCount: 0 }
+    };
+
+    // Multi-day range Dec 3–4 (gross 450) vs prior 2-day window Dec 1–2 (gross 300) => +50%
+    const rangeRes = computeOverviewForPeriod(baseSnapshot, [decMonth], "custom", {
+      startDate: "2026-12-03",
+      endDate: "2026-12-04"
+    });
+    expect(rangeRes.period).toBe("custom");
+    expect(rangeRes.periodLabel).toBe("Dec 3 – Dec 4, 2026");
+    expect(rangeRes.customRange).toEqual({ startDate: "2026-12-03", endDate: "2026-12-04" });
+    expect(rangeRes.kpis.totalCredit).toBe(450);
+    expect(rangeRes.kpis.cashCollected).toBe(45);
+    expect(rangeRes.kpis.driversTotalBalance).toBe(360);
+    expect(rangeRes.kpis.fleetCommission).toBe(45);
+    expect(rangeRes.kpis.totalTrips).toBe(15);
+    expect(rangeRes.kpis.creditDeltaPct).toBe(50);
+    expect(rangeRes.topDrivers?.[0].driverName).toBe("Driver A");
+
+    // Single day Dec 2 (gross 200) vs prior 1-day window Dec 1 (gross 100) => +100%
+    const singleRes = computeOverviewForPeriod(baseSnapshot, [decMonth], "custom", {
+      startDate: "2026-12-02",
+      endDate: "2026-12-02"
+    });
+    expect(singleRes.periodLabel).toBe("Dec 2, 2026");
+    expect(singleRes.kpis.totalCredit).toBe(200);
+    expect(singleRes.kpis.creditDeltaPct).toBe(100);
+    expect(singleRes.topDrivers).toHaveLength(1);
+  });
 });

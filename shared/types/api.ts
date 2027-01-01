@@ -131,7 +131,7 @@ export interface FleetFreshness {
   source: "incremental_daily_balance";
 }
 
-export type OverviewPeriod = "this_month" | "last_month" | "last_30_days" | "this_year" | "all_time";
+export type OverviewPeriod = "this_month" | "last_month" | "last_30_days" | "this_year" | "all_time" | "custom";
 
 export interface TopDriverRow {
   driverName: string;
@@ -147,6 +147,7 @@ export interface TopDriverRow {
 export interface FleetOverviewResponse {
   period?: OverviewPeriod;
   periodLabel?: string;
+  customRange?: { startDate: string; endDate: string } | null;
   kpis: FleetKpis;
   dailySeries: RollupPoint[];
   monthlySeries: RollupPoint[];

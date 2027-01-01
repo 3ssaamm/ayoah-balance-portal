@@ -8,8 +8,8 @@ import {
   XAxis,
   YAxis
 } from "recharts";
-import { SegmentedControl, Table, Text } from "@mantine/core";
-import { ArrowRight } from "lucide-react";
+import { Button, Group, Popover, SegmentedControl, Stack, Table, Text } from "@mantine/core";
+import { ArrowRight, Calendar } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import type { FleetOverviewResponse, OverviewPeriod, RollupPoint } from "@shared/types/api";
 import { callPortalApi, getCachedPortalData } from "../api/client";
@@ -25,7 +25,9 @@ import { toUserFriendlyError } from "../utils/errorMessages";
 
 type SeriesGrain = "daily" | "monthly" | "yearly";
 
-const PERIOD_OPTIONS: Array<{ id: OverviewPeriod; label: string }> = [
+type PresetPeriod = Exclude<OverviewPeriod, "custom">;
+
+const PERIOD_OPTIONS: Array<{ id: PresetPeriod; label: string }> = [
   { id: "this_month", label: "This Month" },
   { id: "last_month", label: "Last Month" },
   { id: "last_30_days", label: "Last 30 Days" },
@@ -33,12 +35,24 @@ const PERIOD_OPTIONS: Array<{ id: OverviewPeriod; label: string }> = [
   { id: "all_time", label: "All Time" }
 ];
 
+function formatCompactRangeButtonLabel(range: { startDate: string; endDate: string } | null): string {
+  if (!range?.startDate || !range?.endDate) return "Custom";
+  if (range.startDate === range.endDate) return formatIsoShort(range.startDate);
+  const startLabel = formatIsoShort(range.startDate).replace(/,\s*\d{4}$/, "");
+  const endLabel = formatIsoShort(range.endDate).replace(/,\s*\d{4}$/, "");
+  return `${startLabel} – ${endLabel}`;
+}
+
 export function OverviewPage({ refreshKey }: { refreshKey: number }) {
   const { token, hasRole } = useAuth();
   const { openDriverProfile } = useDriverDrawer();
   const { resolved } = useTheme();
   const navigate = useNavigate();
   const [period, setPeriod] = useState<OverviewPeriod>("this_month");
+  const [customRange, setCustomRange] = useState<{ startDate: string; endDate: string } | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [draftStart, setDraftStart] = useState("");
+  const [draftEnd, setDraftEnd] = useState("");
   const [data, setData] = useState<FleetOverviewResponse | null>(() =>
     getCachedPortalData<FleetOverviewResponse>("overview", { period: "this_month" }, token)
   );
@@ -47,8 +61,12 @@ export function OverviewPage({ refreshKey }: { refreshKey: number }) {
   const [grain, setGrain] = useState<SeriesGrain>("monthly");
 
   const load = useCallback(
-    async (p: OverviewPeriod) => {
-      const cached = getCachedPortalData<FleetOverviewResponse>("overview", { period: p }, token);
+    async (p: OverviewPeriod, range?: { startDate: string; endDate: string } | null) => {
+      const payload =
+        p === "custom" && range?.startDate && range?.endDate
+          ? { period: p, startDate: range.startDate, endDate: range.endDate }
+          : { period: p };
+      const cached = getCachedPortalData<FleetOverviewResponse>("overview", payload, token);
       if (cached) {
         setData(cached);
         setLoading(false);
@@ -57,7 +75,7 @@ export function OverviewPage({ refreshKey }: { refreshKey: number }) {
       }
       setError(null);
       try {
-        const res = await callPortalApi<FleetOverviewResponse>("overview", { period: p }, { token });
+        const res = await callPortalApi<FleetOverviewResponse>("overview", payload, { token });
         if (res.data) setData(res.data);
       } catch (err) {
         setError(toUserFriendlyError(err, "load"));
@@ -69,16 +87,55 @@ export function OverviewPage({ refreshKey }: { refreshKey: number }) {
   );
 
   useEffect(() => {
-    void load(period);
-  }, [load, period, refreshKey]);
+    void load(period, customRange);
+  }, [load, period, customRange, refreshKey]);
+
+  const handleOpenCustomPicker = () => {
+    if (!pickerOpen) {
+      if (customRange?.startDate && customRange?.endDate) {
+        setDraftStart(customRange.startDate);
+        setDraftEnd(customRange.endDate);
+      } else {
+        const latest = data?.freshness?.latestDailyDate || new Date().toISOString().slice(0, 10);
+        setDraftStart(`${latest.slice(0, 7)}-01`);
+        setDraftEnd(latest);
+      }
+    }
+    setPickerOpen((o) => !o);
+  };
+
+  const handleApplyCustomRange = () => {
+    if (!draftStart && !draftEnd) return;
+    let start = draftStart || draftEnd;
+    let end = draftEnd || draftStart;
+    if (start > end) {
+      const tmp = start;
+      start = end;
+      end = tmp;
+    }
+    const nextRange = { startDate: start, endDate: end };
+    setCustomRange(nextRange);
+    setPeriod("custom");
+    setPickerOpen(false);
+    const spanDays = Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000) + 1;
+    if (spanDays <= 92) {
+      setGrain("daily");
+    }
+  };
 
   if (loading && !data) return <PageSkeleton />;
-  if (error && !data) return <ErrorBanner message={error} onRetry={() => load(period)} />;
+  if (error && !data) return <ErrorBanner message={error} onRetry={() => load(period, customRange)} />;
   if (!data) return null;
 
   const { kpis, dailySeries, monthlySeries, yearlySeries, activeWeekSnapshot, freshness, topDrivers } = data;
   const activeSeries: RollupPoint[] =
-    grain === "daily" ? dailySeries.slice(-30) : grain === "yearly" ? yearlySeries : monthlySeries;
+    grain === "daily"
+      ? period === "custom" && customRange
+        ? dailySeries.filter((pt) => pt.period >= customRange.startDate && pt.period <= customRange.endDate)
+        : dailySeries.slice(-30)
+      : grain === "yearly"
+        ? yearlySeries
+        : monthlySeries;
 
   const gridStroke = resolved === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.06)";
   const tickColor = resolved === "dark" ? "#8A8F98" : "#6B7280";
@@ -163,7 +220,10 @@ export function OverviewPage({ refreshKey }: { refreshKey: number }) {
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => setPeriod(opt.id)}
+                  onClick={() => {
+                    setPeriod(opt.id);
+                    setPickerOpen(false);
+                  }}
                   className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
                     active
                       ? "bg-[var(--surface-hover)] text-[var(--ink-primary)] border-b border-[#D4AF37]"
@@ -174,13 +234,128 @@ export function OverviewPage({ refreshKey }: { refreshKey: number }) {
                 </button>
               );
             })}
+
+            <Popover
+              opened={pickerOpen}
+              onChange={setPickerOpen}
+              position="bottom-end"
+              shadow="md"
+              withinPortal
+            >
+              <Popover.Target>
+                <button
+                  type="button"
+                  aria-label="Custom date range"
+                  onClick={handleOpenCustomPicker}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+                    period === "custom"
+                      ? "bg-[var(--surface-hover)] text-[var(--ink-primary)] border-b border-[#D4AF37]"
+                      : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  }`}
+                >
+                  <Calendar className="h-3.5 w-3.5 shrink-0" />
+                  <span>{period === "custom" ? formatCompactRangeButtonLabel(customRange) : "Custom"}</span>
+                </button>
+              </Popover.Target>
+              <Popover.Dropdown
+                style={{
+                  backgroundColor: "var(--surface-card)",
+                  borderColor: "var(--border-strong)",
+                  width: 268
+                }}
+              >
+                <Stack gap="xs">
+                  <Group justify="space-between" align="center">
+                    <Text size="xs" fw={600} c="var(--ink-primary)">
+                      Select Date or Range
+                    </Text>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (draftStart) setDraftEnd(draftStart);
+                      }}
+                      className="text-[11px] font-medium text-[#856814] dark:text-[#E5C558] hover:underline"
+                    >
+                      Same Day
+                    </button>
+                  </Group>
+
+                  <label className="flex flex-col gap-1 text-[11px] font-medium text-[var(--ink-secondary)]">
+                    From
+                    <input
+                      type="date"
+                      aria-label="Start date"
+                      value={draftStart}
+                      max={freshness.latestDailyDate || undefined}
+                      onChange={(e) => {
+                        const val = e.currentTarget.value;
+                        setDraftStart(val);
+                        if (val && draftEnd && val > draftEnd) {
+                          setDraftEnd(val);
+                        }
+                      }}
+                      style={{
+                        colorScheme: resolved,
+                        accentColor: "#D4AF37",
+                        backgroundColor: "var(--bg-canvas)",
+                        border: "1px solid var(--border-strong)",
+                        color: "var(--ink-primary)",
+                        borderRadius: 6,
+                        padding: "6px 8px",
+                        fontSize: "12px"
+                      }}
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1 text-[11px] font-medium text-[var(--ink-secondary)]">
+                    To
+                    <input
+                      type="date"
+                      aria-label="End date"
+                      value={draftEnd}
+                      min={draftStart || undefined}
+                      max={freshness.latestDailyDate || undefined}
+                      onChange={(e) => setDraftEnd(e.currentTarget.value)}
+                      style={{
+                        colorScheme: resolved,
+                        accentColor: "#D4AF37",
+                        backgroundColor: "var(--bg-canvas)",
+                        border: "1px solid var(--border-strong)",
+                        color: "var(--ink-primary)",
+                        borderRadius: 6,
+                        padding: "6px 8px",
+                        fontSize: "12px"
+                      }}
+                    />
+                  </label>
+
+                  <Text size="11px" c="dimmed">
+                    Set the same date in both fields for a single day.
+                  </Text>
+
+                  <Group justify="flex-end" gap="xs" pt={2}>
+                    <Button size="xs" variant="subtle" color="gray" onClick={() => setPickerOpen(false)}>
+                      Cancel
+                    </Button>
+                    <Button
+                      size="xs"
+                      color="ayoahGold"
+                      disabled={!draftStart && !draftEnd}
+                      onClick={handleApplyCustomRange}
+                    >
+                      Apply
+                    </Button>
+                  </Group>
+                </Stack>
+              </Popover.Dropdown>
+            </Popover>
           </div>
         }
       />
 
       {error && (
         <div className="px-6 py-3 border-b border-[var(--border-subtle)]">
-          <ErrorBanner message={error} onRetry={() => load(period)} onDismiss={() => setError(null)} />
+          <ErrorBanner message={error} onRetry={() => load(period, customRange)} onDismiss={() => setError(null)} />
         </div>
       )}
 
@@ -234,7 +409,13 @@ export function OverviewPage({ refreshKey }: { refreshKey: number }) {
               </div>
               <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--ink-muted)] mt-0.5">
                 <span>
-                  {grain === "daily" ? "Last 30 operating days" : grain === "monthly" ? "Monthly rollup" : "Annual totals"}
+                  {grain === "daily"
+                    ? period === "custom" && data.periodLabel
+                      ? data.periodLabel
+                      : "Last 30 operating days"
+                    : grain === "monthly"
+                      ? "Monthly rollup"
+                      : "Annual totals"}
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <span className="h-1.5 w-1.5 rounded-full bg-[#D4AF37]" />

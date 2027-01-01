@@ -203,4 +203,27 @@ describe("App — Demo Login & Ops Role Navigation", () => {
     expect(screen.queryByPlaceholderText(/Temporary password/i)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Send Invite/i })).toBeInTheDocument();
   });
+
+  it("supports picking a custom date range on Fleet Overview", async () => {
+    render(<App />);
+    fireEvent.change(screen.getByLabelText(/Work Email/i), { target: { value: "owner@ayoah-sandbox.local" } });
+    fireEvent.change(screen.getByLabelText(/Password/i), { target: { value: "pass123" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Sign In$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Fleet Executive Overview/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Custom date range/i }));
+    const startInput = await screen.findByLabelText("Start date");
+    const endInput = screen.getByLabelText("End date");
+    fireEvent.change(startInput, { target: { value: "2026-12-01" } });
+    fireEvent.change(endInput, { target: { value: "2026-12-05" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Apply$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Top Drivers — Dec 1 – Dec 5, 2026/i)).toBeInTheDocument();
+    });
+    expect(screen.getByRole("button", { name: /Custom date range/i })).toHaveTextContent(/Dec 1 – Dec 5/i);
+  });
 });

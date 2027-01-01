@@ -128,10 +128,35 @@ function formatMonthShortLabel(monthKey: string, year: number, monthOneBased: nu
   return short ? `${short} ${year}` : monthKey;
 }
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isoDiffDays(startIso: string, endIso: string): number {
+  const s = Date.parse(`${startIso}T00:00:00Z`);
+  const e = Date.parse(`${endIso}T00:00:00Z`);
+  if (Number.isNaN(s) || Number.isNaN(e)) return 0;
+  return Math.round((e - s) / 86400000);
+}
+
+function formatIsoRangeLabel(startIso: string, endIso: string): string {
+  const fmt = (iso: string, includeYear: boolean) => {
+    const [y, m, d] = iso.split("-");
+    const mon = SHORT_MONTH_LABELS[Number(m) - 1] || m;
+    const day = Number(d);
+    return includeYear ? `${mon} ${day}, ${y}` : `${mon} ${day}`;
+  };
+  if (startIso === endIso) return fmt(startIso, true);
+  const sameYear = startIso.slice(0, 4) === endIso.slice(0, 4);
+  if (sameYear) {
+    return `${fmt(startIso, false)} – ${fmt(endIso, true)}`;
+  }
+  return `${fmt(startIso, true)} – ${fmt(endIso, true)}`;
+}
+
 export function computeOverviewForPeriod(
   snapshot: FleetOverviewResponse,
   monthlyDocs: DailyBalanceMonthResponse[],
-  period: OverviewPeriod
+  period: OverviewPeriod,
+  customRange?: { startDate?: string; endDate?: string }
 ): FleetOverviewResponse {
   // Deduplicate monthly docs by monthKey (keep newest modifiedTime) and sort ascending
   const byMonthKey = new Map<string, DailyBalanceMonthResponse>();
@@ -260,26 +285,53 @@ export function computeOverviewForPeriod(
   const prevMonth = sortedMonths.length >= 2 ? sortedMonths[sortedMonths.length - 2] : null;
   const prevPrevMonth = sortedMonths.length >= 3 ? sortedMonths[sortedMonths.length - 3] : null;
 
+  let effectivePeriod: OverviewPeriod = period;
+  let normalizedCustomRange: { startDate: string; endDate: string } | null = null;
   let periodLabel = "All Time";
   let targetRows = sortedMonths.flatMap((m) => m.rows || []);
   let compareRows: typeof targetRows = [];
 
-  if (period === "this_month" && latestMonth) {
+  if (period === "custom") {
+    const rawStart = String(customRange?.startDate || "").trim();
+    const rawEnd = String(customRange?.endDate || "").trim();
+    const validStart = ISO_DATE_RE.test(rawStart) ? rawStart : "";
+    const validEnd = ISO_DATE_RE.test(rawEnd) ? rawEnd : "";
+    if (validStart || validEnd) {
+      let start = validStart || validEnd;
+      let end = validEnd || validStart;
+      if (start > end) {
+        const tmp = start;
+        start = end;
+        end = tmp;
+      }
+      normalizedCustomRange = { startDate: start, endDate: end };
+      periodLabel = formatIsoRangeLabel(start, end);
+      const spanDays = Math.max(1, isoDiffDays(start, end) + 1);
+      const compareEnd = addDaysIso(start, -1);
+      const compareStart = addDaysIso(compareEnd, -(spanDays - 1));
+      compareRows = targetRows.filter((r) => r.isoDate >= compareStart && r.isoDate <= compareEnd);
+      targetRows = targetRows.filter((r) => r.isoDate >= start && r.isoDate <= end);
+    } else {
+      effectivePeriod = "this_month";
+    }
+  }
+
+  if (effectivePeriod === "this_month" && latestMonth) {
     periodLabel = latestMonth.month.label;
     targetRows = latestMonth.rows || [];
     compareRows = prevMonth ? prevMonth.rows || [] : [];
-  } else if (period === "last_month" && prevMonth) {
+  } else if (effectivePeriod === "last_month" && prevMonth) {
     periodLabel = prevMonth.month.label;
     targetRows = prevMonth.rows || [];
     compareRows = prevPrevMonth ? prevPrevMonth.rows || [] : [];
-  } else if (period === "last_30_days") {
+  } else if (effectivePeriod === "last_30_days") {
     const allDates = Array.from(new Set(targetRows.map((r) => r.isoDate))).sort();
     const recent30 = new Set(allDates.slice(-30));
     const prior30 = new Set(allDates.slice(-60, -30));
     periodLabel = "Last 30 Operating Days";
     compareRows = targetRows.filter((r) => prior30.has(r.isoDate));
     targetRows = targetRows.filter((r) => recent30.has(r.isoDate));
-  } else if (period === "this_year") {
+  } else if (effectivePeriod === "this_year") {
     const targetYear = latestMonth ? latestMonth.month.year : new Date().getUTCFullYear();
     periodLabel = `${targetYear} Year to Date`;
     targetRows = sortedMonths.filter((m) => m.month.year === targetYear).flatMap((m) => m.rows || []);
@@ -345,7 +397,7 @@ export function computeOverviewForPeriod(
   let commissionDeltaPct: number | null = null;
   let tripsDeltaPct: number | null = null;
 
-  if (period === "all_time") {
+  if (effectivePeriod === "all_time") {
     if (monthlySeries.length >= 2) {
       const prevM = monthlySeries[monthlySeries.length - 2];
       const currM = monthlySeries[monthlySeries.length - 1];
@@ -374,8 +426,9 @@ export function computeOverviewForPeriod(
 
   return {
     ...snapshot,
-    period,
+    period: effectivePeriod,
     periodLabel,
+    customRange: normalizedCustomRange,
     kpis: {
       ...snapshot.kpis,
       totalCredit: cur.gross,
@@ -2154,9 +2207,11 @@ export async function handleSupabaseAction(
 
   if (action === "overview") {
     const rawPeriod = String(payload.period || "this_month").trim() as OverviewPeriod;
-    const period: OverviewPeriod = ["this_month", "last_month", "last_30_days", "this_year", "all_time"].includes(rawPeriod)
+    const period: OverviewPeriod = ["this_month", "last_month", "last_30_days", "this_year", "all_time", "custom"].includes(rawPeriod)
       ? rawPeriod
       : "this_month";
+    const startDate = String(payload.startDate || "").trim();
+    const endDate = String(payload.endDate || "").trim();
 
     const [snapRes, monthsRes, syncedAt] = await Promise.all([
       fetchImpl(
@@ -2187,7 +2242,12 @@ export async function handleSupabaseAction(
     const monthlyDocs = monthsRes.ok
       ? ((await monthsRes.json()) as Array<{ payload: DailyBalanceMonthResponse }>).map((r) => r.payload)
       : [];
-    const data = computeOverviewForPeriod(snapRows[0].payload, monthlyDocs, period);
+    const data = computeOverviewForPeriod(
+      snapRows[0].payload,
+      monthlyDocs,
+      period,
+      period === "custom" ? { startDate, endDate } : undefined
+    );
     return jsonReply(200, gatewayEnvelope(true, data, undefined, syncedAt || snapRows[0].synced_at || null), corsHeaders);
   }
 
