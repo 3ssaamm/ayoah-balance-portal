@@ -129,9 +129,27 @@ async function dispatchFetch<T>(
     body: JSON.stringify(bodyPayload)
   });
 
-  const envelope = (await response.json()) as ApiEnvelope<T>;
-  if (!envelope.ok) {
-    const code = envelope.error?.code || "API_ERROR";
+  let envelope: ApiEnvelope<T>;
+  try {
+    envelope = (await response.json()) as ApiEnvelope<T>;
+  } catch {
+    const status = response.status || 500;
+    const code = status === 504 || status === 408 ? "TIMEOUT" : `HTTP_${status}`;
+    throw new PortalApiError(code, `HTTP ${status}`);
+  }
+
+  if (!envelope || !envelope.ok) {
+    const code =
+      envelope?.error?.code ||
+      (response.status === 401
+        ? "UNAUTHORIZED"
+        : response.status === 403
+          ? "FORBIDDEN"
+          : response.status === 504 || response.status === 408
+            ? "TIMEOUT"
+            : response.status >= 400
+              ? `HTTP_${response.status}`
+              : "API_ERROR");
     if (code === "UNAUTHORIZED") {
       if (tokenRefresher && action !== "refreshSession") {
         const freshToken = await tokenRefresher();
@@ -141,7 +159,7 @@ async function dispatchFetch<T>(
       }
       if (onUnauthorizedHandler) onUnauthorizedHandler();
     }
-    throw new PortalApiError(code, envelope.error?.message || "Portal API request failed.");
+    throw new PortalApiError(code, envelope?.error?.message || `HTTP ${response.status || 500}`);
   }
 
   notifySyncedAt(envelope);

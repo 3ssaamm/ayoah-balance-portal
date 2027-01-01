@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import parsers from "../src/Parsers.js";
 import cacheMod from "../src/Cache.js";
+import syncMod from "../src/SupabaseSync.js";
 
 describe("Parsers.js — A:K Isolation, Merged Dates, Formula-First & Domain Rules", () => {
   it("parses money formats including accounting parentheses", () => {
@@ -245,5 +246,98 @@ describe("Cache.js — Chunked CacheService & Incremental Rollup Planner", () =>
     const roll = cacheMod.readFleetRollupCacheRows(fakeSsAdmin);
     expect(roll[0].monthKey).toBe("2026-12");
     expect(roll[0].isoDate).toBe("2026-12-03");
+  });
+
+  it("deduplicates duplicate DriveIndex month files keeping newest modifiedTime and heals mixed FleetRollupCache rows", () => {
+    const warnings = [];
+    const deduped = cacheMod.deduplicateIndexEntries(
+      [
+        {
+          kind: "daily_month",
+          key: "2026-12",
+          label: "December 2026",
+          fileId: "sheet_old_0bHRf8",
+          fileName: "Copy of December 2026 - Drivers Daily Balance",
+          modifiedTime: "2026-12-26T11:34:32.845Z"
+        },
+        {
+          kind: "daily_month",
+          key: "2026-12",
+          label: "December 2026",
+          fileId: "sheet_new_-94YLk",
+          fileName: "December 2026 - Drivers Daily Balance",
+          modifiedTime: "2027-01-01T18:16:35.343Z"
+        },
+        {
+          kind: "daily_month",
+          key: "2026-11",
+          label: "November 2026",
+          fileId: "sheet_nov_111111",
+          fileName: "November 2026 - Drivers Daily Balance",
+          modifiedTime: "2026-12-01T10:00:00.000Z"
+        }
+      ],
+      warnings
+    );
+
+    expect(deduped).toHaveLength(2);
+    expect(deduped.find((e) => e.key === "2026-12").fileId).toBe("sheet_new_-94YLk");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("...-94YLk");
+    expect(warnings[0]).toContain("...0bHRf8");
+    expect(warnings[0]).not.toContain("sheet_old_0bHRf8");
+
+    // Equal timestamps tie-break against "Copy of ..." files
+    const tieBroken = cacheMod.deduplicateIndexEntries([
+      { kind: "daily_month", key: "2026-10", fileId: "copy_1", fileName: "Copy of October 2026", modifiedTime: "2026-11-01T00:00:00Z" },
+      { kind: "daily_month", key: "2026-10", fileId: "orig_1", fileName: "October 2026 - Drivers Daily Balance", modifiedTime: "2026-11-01T00:00:00Z" }
+    ]);
+    expect(tieBroken).toHaveLength(1);
+    expect(tieBroken[0].fileId).toBe("orig_1");
+
+    // Mixed FleetRollupCache (containing rows from BOTH duplicate files for 2026-12) must trigger re-parse
+    const mixedRollups = [
+      { monthKey: "2026-12", fileId: "sheet_new_-94YLk", modifiedTime: "2027-01-01T18:16:35.343Z", isoDate: "2026-12-01", totalCredit: 1000 },
+      { monthKey: "2026-12", fileId: "sheet_old_0bHRf8", modifiedTime: "2026-12-26T11:34:32.845Z", isoDate: "2026-12-01", totalCredit: 900 },
+      { monthKey: "2026-11", fileId: "sheet_nov_111111", modifiedTime: "2026-12-01T10:00:00.000Z", isoDate: "2026-11-02", totalCredit: 500 }
+    ];
+    const plan = cacheMod.planIncrementalRollupSync(deduped, mixedRollups, false);
+    expect(plan.monthsToParse.map((m) => m.key)).toEqual(["2026-12"]);
+    expect(plan.unchangedRows.map((r) => r.monthKey)).toEqual(["2026-11"]);
+
+    // deduplicateRollupRows purges superseded fileIds & duplicate isoDates so aggregateRollupsByPeriod never double-counts
+    const cleaned = cacheMod.deduplicateRollupRows(mixedRollups, {
+      "2026-12": "sheet_new_-94YLk",
+      "2026-11": "sheet_nov_111111"
+    });
+    expect(cleaned).toHaveLength(2);
+    expect(cleaned.find((r) => r.isoDate === "2026-12-01").totalCredit).toBe(1000);
+  });
+
+  it("deduplicates SupabaseSync upsert payloads by single and composite conflict keys", () => {
+    const dedupedMonths = syncMod.dedupeRecordsByKey(
+      [
+        { month_key: "2026-12", modified_time: "2026-12-26T11:34:32Z", payload: { ver: "old" } },
+        { month_key: "2026-12", modified_time: "2027-01-01T18:16:35Z", payload: { ver: "new" } },
+        { month_key: "2026-11", modified_time: "2026-12-01T10:00:00Z", payload: { ver: "nov" } }
+      ],
+      (r) => r.month_key,
+      (r) => r.modified_time
+    );
+    expect(dedupedMonths).toHaveLength(2);
+    expect(dedupedMonths.find((r) => r.month_key === "2026-12").payload.ver).toBe("new");
+
+    const dedupedPayslips = syncMod.dedupeRecordsByKey(
+      [
+        { week_key: "2026-12-27_wk1", driver_name: "Driver A", payload: { v: 1 } },
+        { week_key: "2026-12-27_wk1", driver_name: "Driver A", payload: { v: 2 } },
+        { week_key: "2026-12-27_wk1", driver_name: "Driver B", payload: { v: 1 } }
+      ],
+      (r) => r.week_key + "\u0000" + r.driver_name
+    );
+    expect(dedupedPayslips).toHaveLength(2);
+    expect(dedupedPayslips.find((r) => r.driver_name === "Driver A").payload.v).toBe(2);
+
+    expect(syncMod.dedupeStringKeys(["2026-12", "2026-12", "2026-11", ""])).toEqual(["2026-12", "2026-11"]);
   });
 });

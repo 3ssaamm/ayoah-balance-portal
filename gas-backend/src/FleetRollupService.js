@@ -38,6 +38,19 @@ function getFleetOverviewData(config, options) {
     rollupRows = readFleetRollupCacheRows(ssAdmin);
   }
 
+  if (typeof deduplicateIndexEntries === "function") {
+    indexEntries = deduplicateIndexEntries(indexEntries);
+  }
+  var activeMonthFileIds = {};
+  for (var di = 0; di < indexEntries.length; di++) {
+    if (indexEntries[di].kind === "daily_month") {
+      activeMonthFileIds[indexEntries[di].key] = indexEntries[di].fileId;
+    }
+  }
+  if (typeof deduplicateRollupRows === "function") {
+    rollupRows = deduplicateRollupRows(rollupRows, Object.keys(activeMonthFileIds).length > 0 ? activeMonthFileIds : null);
+  }
+
   var aggregated = aggregateRollupsByPeriod(rollupRows);
 
   // Pull active loan exposure + active week snapshot safely

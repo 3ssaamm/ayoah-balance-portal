@@ -10,6 +10,7 @@ import { PageSkeleton } from "../components/ui/Skeleton";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { EmptyState } from "../components/ui/EmptyState";
+import { toUserFriendlyError } from "../utils/errorMessages";
 
 const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 const formatEgp = (n: number) =>
@@ -48,7 +49,7 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
         throw payRes.reason;
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load dispatcher payroll.");
+      setError(toUserFriendlyError(err, "load"));
     } finally {
       setLoading(false);
     }
@@ -171,7 +172,7 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
         setUsdToEgp(res.data.rate);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not fetch live exchange rate.");
+      setError(toUserFriendlyError(err, "load"));
     } finally {
       setFetchingFx(false);
     }
@@ -215,7 +216,7 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
 
       {error && (
         <div className="px-6 py-3 border-b border-[var(--border-subtle)]">
-          <ErrorBanner message={error} onRetry={load} />
+          <ErrorBanner message={error} onRetry={load} onDismiss={() => setError(null)} />
         </div>
       )}
 

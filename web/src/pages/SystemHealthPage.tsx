@@ -18,6 +18,7 @@ import { MetricStrip } from "../components/ui/MetricStrip";
 import { PageSkeleton } from "../components/ui/Skeleton";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { StatusBadge } from "../components/ui/StatusBadge";
+import { toUserFriendlyError } from "../utils/errorMessages";
 
 export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => void }) {
   const { token, user: currentUser } = useAuth();
@@ -61,7 +62,7 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
         setInvites(invitesRes.value.data.invites);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load system health.");
+      setError(toUserFriendlyError(err, "load"));
     } finally {
       setLoading(false);
     }
@@ -81,7 +82,7 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
       await load();
       onGlobalRefresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to rebuild index.");
+      setError(toUserFriendlyError(err, "sync"));
     } finally {
       setRebuilding(false);
     }
@@ -114,7 +115,7 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
       await load();
       onGlobalRefresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to backfill historical months.");
+      setError(toUserFriendlyError(err, "sync"));
     } finally {
       setBackfilling(false);
       setBackfillProgress("");
@@ -148,7 +149,7 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
       if (res.data) {
         const fullUrl = `${originBase}${res.data.invitePath}`;
         setLatestInviteLink(fullUrl);
-        setInviteWarning(res.data.emailWarning || null);
+        setInviteWarning(res.data.emailWarning ? toUserFriendlyError(res.data.emailWarning, "invite") : null);
         setBannerMsg(
           res.data.emailSent
             ? `Invite email sent to ${res.data.invitation.email} (${res.data.invitation.role}). You can also copy the backup setup link below.`
@@ -160,7 +161,7 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
       setStaffDriverName("");
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to send invite.");
+      setError(toUserFriendlyError(err, "invite"));
     } finally {
       setSendingInvite(false);
     }
@@ -184,7 +185,7 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
       setBannerMsg("Pending invitation revoked.");
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to revoke invitation.");
+      setError(toUserFriendlyError(err, "invite"));
     }
   };
 
@@ -398,7 +399,7 @@ export function SystemHealthPage({ onGlobalRefresh }: { onGlobalRefresh: () => v
 
       {error && (
         <div className="px-6 py-3 border-b border-[var(--border-subtle)]">
-          <ErrorBanner message={error} onRetry={load} />
+          <ErrorBanner message={error} onRetry={load} onDismiss={() => setError(null)} />
         </div>
       )}
 

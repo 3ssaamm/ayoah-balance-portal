@@ -21,6 +21,7 @@ import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { EmptyState } from "../components/ui/EmptyState";
 import { formatCurrency, formatNumber } from "../utils/format";
+import { toUserFriendlyError } from "../utils/errorMessages";
 
 export function DispatchEfficiencyPage({ refreshKey }: { refreshKey: number }) {
   const { token } = useAuth();
@@ -44,7 +45,7 @@ export function DispatchEfficiencyPage({ refreshKey }: { refreshKey: number }) {
           setData(res.data);
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load dispatch efficiency analytics.");
+        setError(toUserFriendlyError(err, "load"));
       } finally {
         setLoading(false);
       }
@@ -116,7 +117,7 @@ export function DispatchEfficiencyPage({ refreshKey }: { refreshKey: number }) {
 
       {error && (
         <div className="px-6 py-3 border-b border-[var(--border-subtle)]">
-          <ErrorBanner message={error} onRetry={() => load(selectedMonthKey)} />
+          <ErrorBanner message={error} onRetry={() => load(selectedMonthKey)} onDismiss={() => setError(null)} />
         </div>
       )}
 

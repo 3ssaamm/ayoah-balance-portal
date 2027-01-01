@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { NavLink as RouterNavLink } from "react-router-dom";
-import { ActionIcon, Alert, Burger, Drawer, Group, Kbd, Text, Tooltip } from "@mantine/core";
+import { ActionIcon, Alert, Burger, Button, Drawer, Group, Kbd, Text, Tooltip } from "@mantine/core";
 import {
   Activity,
   AlertCircle,
@@ -27,6 +27,7 @@ import { AyoahLogo } from "../brand/AyoahLogo";
 import { ChangePasswordModal } from "../auth/ChangePasswordModal";
 import { CommandPaletteModal } from "../ui/CommandPaletteModal";
 import { DriverProfileDrawer } from "../drivers/DriverProfileDrawer";
+import { toUserFriendlyError } from "../../utils/errorMessages";
 
 interface NavItem {
   to: string;
@@ -515,13 +516,29 @@ export function AppShell({
                 color="red"
                 variant="light"
                 radius="sm"
+                title="Refresh could not finish"
                 withCloseButton={Boolean(onDismissSyncError)}
                 onClose={onDismissSyncError}
                 closeButtonLabel="Dismiss sync error"
                 icon={<AlertCircle className="h-4 w-4" />}
                 role="alert"
               >
-                <Text size="xs">{syncError}</Text>
+                <Group justify="space-between" align="center" gap="sm" wrap="wrap">
+                  <Text size="xs">{toUserFriendlyError(syncError, "sync")}</Text>
+                  {onForceRefresh && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="light"
+                      color="red"
+                      onClick={onForceRefresh}
+                      disabled={isRefreshing}
+                      leftSection={<RefreshCw className={`h-3 w-3 ${isRefreshing ? "animate-spin" : ""}`} />}
+                    >
+                      {isRefreshing ? "Retrying..." : "Retry"}
+                    </Button>
+                  )}
+                </Group>
               </Alert>
             </div>
           )}

@@ -6,11 +6,14 @@ import {
 } from "../src/index";
 import {
   buildLiveEstimateWeeks,
+  computeOverviewForPeriod,
+  sanitizeGatewayError,
   signInviteToken,
   signPayslipShareToken,
   verifyInviteToken,
   verifyPayslipShareToken
 } from "../src/supabaseGateway";
+import type { DailyBalanceMonthResponse, FleetOverviewResponse } from "../../shared/types/api";
 
 const ENV: WorkerEnv = {
   GAS_EXEC_URL: "https://script.google.com/macros/s/FAKE_ID/exec",
@@ -577,5 +580,184 @@ describe("Cloudflare Worker Proxy", () => {
     expect(beta.effectiveRate).toBe(0.9);
     expect(beta.loanDeduction).toBe(50);
     expect(beta.driverBalance).toBe(0);
+  });
+
+  it("reconciles Overview KPI cards and trend series from deduplicated monthly docs so graph and KPIs always match", () => {
+    // Stale / double-counted snapshot (simulating corrupted FleetRollupCache Dec 2026 = $38,939.85)
+    const staleSnapshot: FleetOverviewResponse = {
+      kpis: {
+        totalCredit: 99999,
+        cashCollected: 9999,
+        driversTotalBalance: 80000,
+        fleetCommission: 10000,
+        totalTrips: 9999,
+        totalHours: 9999,
+        activeLoansOutstanding: 1200,
+        activeLoansCount: 2,
+        creditDeltaPct: 99,
+        commissionDeltaPct: 99,
+        tripsDeltaPct: 99
+      },
+      dailySeries: [
+        { period: "2026-12-01", label: "12-01", totalCredit: 38939.85, cashCollected: 3855, driversTotalBalance: 31265.03, trips: 1508, hoursWorked: 1056.5, fleetCommission: 3819.82 }
+      ],
+      monthlySeries: [
+        { period: "2026-12", label: "Dec 2026", totalCredit: 38939.85, cashCollected: 3855, driversTotalBalance: 31265.03, trips: 1508, hoursWorked: 1056.5, fleetCommission: 3819.82 }
+      ],
+      yearlySeries: [
+        { period: "2026", label: "2026", totalCredit: 99999, cashCollected: 9999, driversTotalBalance: 80000, trips: 9999, hoursWorked: 9999, fleetCommission: 10000 }
+      ],
+      activeWeekSnapshot: null,
+      freshness: {
+        lastIndexedAt: "2027-01-01T18:20:14Z",
+        monthsIndexed: 19,
+        weeksIndexed: 49,
+        latestDailyDate: "2026-12-31",
+        activeMonthUpdatedAt: "2027-01-01T18:16:35Z",
+        source: "incremental_daily_balance"
+      }
+    };
+
+    const monthlyDocs: DailyBalanceMonthResponse[] = [
+      {
+        month: { monthKey: "2026-11", label: "November 2026", year: 2026, month: 11, fileName: "Nov", modifiedTime: "2026-12-01T00:00:00Z" },
+        availableMonths: [],
+        drivers: ["Driver A"],
+        rows: [
+          { isoDate: "2026-11-15", rawDateLabel: "Nov 15", driver: "Driver A", grossFare: 1000, hours: 20, driverAvgPerHour: 50, cph: 2, trips: 40, cash: 100, tolls: 0, creditDebit: 0, balance: 800, anomalies: [] }
+        ],
+        driverSummaries: [],
+        totals: { grossFare: 1000, hours: 20, trips: 40, cash: 100, tolls: 0, creditDebit: 0, balance: 800, fleetCommission: 100, anomalyCount: 0 }
+      },
+      // Duplicate older 2026-12 doc that should be ignored in favor of newer modifiedTime
+      {
+        month: { monthKey: "2026-12", label: "December 2026", year: 2026, month: 12, fileName: "Dec Old", modifiedTime: "2026-12-26T11:34:32Z" },
+        availableMonths: [],
+        drivers: ["Driver A"],
+        rows: [
+          { isoDate: "2026-12-10", rawDateLabel: "Dec 10", driver: "Driver A", grossFare: 9999, hours: 99, driverAvgPerHour: 101, cph: 1, trips: 99, cash: 0, tolls: 0, creditDebit: 0, balance: 9000, anomalies: [] }
+        ],
+        driverSummaries: [],
+        totals: { grossFare: 9999, hours: 99, trips: 99, cash: 0, tolls: 0, creditDebit: 0, balance: 9000, fleetCommission: 999, anomalyCount: 0 }
+      },
+      {
+        month: { monthKey: "2026-12", label: "December 2026", year: 2026, month: 12, fileName: "Dec New", modifiedTime: "2027-01-01T18:16:35Z" },
+        availableMonths: [],
+        drivers: ["Driver A", "Driver B"],
+        rows: [
+          { isoDate: "2026-12-10", rawDateLabel: "Dec 10", driver: "Driver A", grossFare: 800, hours: 16, driverAvgPerHour: 50, cph: 2, trips: 32, cash: 80, tolls: 0, creditDebit: 0, balance: 640, anomalies: [] },
+          { isoDate: "2026-12-31", rawDateLabel: "Dec 31", driver: "Driver B", grossFare: 700, hours: 14, driverAvgPerHour: 50, cph: 2, trips: 28, cash: 70, tolls: 0, creditDebit: 0, balance: 560, anomalies: [] }
+        ],
+        driverSummaries: [],
+        totals: { grossFare: 1500, hours: 30, trips: 60, cash: 150, tolls: 0, creditDebit: 0, balance: 1200, fleetCommission: 150, anomalyCount: 0 }
+      },
+      // Empty Jan 2027 sheet (Jan 1)
+      {
+        month: { monthKey: "2027-01", label: "January 2027", year: 2027, month: 1, fileName: "Jan", modifiedTime: "2026-12-31T19:25:21Z" },
+        availableMonths: [],
+        drivers: [],
+        rows: [],
+        driverSummaries: [],
+        totals: { grossFare: 0, hours: 0, trips: 0, cash: 0, tolls: 0, creditDebit: 0, balance: 0, fleetCommission: 0, anomalyCount: 0 }
+      }
+    ];
+
+    const lastMonth = computeOverviewForPeriod(staleSnapshot, monthlyDocs, "last_month");
+    const decPoint = lastMonth.monthlySeries.find((p) => p.period === "2026-12")!;
+    expect(lastMonth.periodLabel).toBe("December 2026");
+    expect(lastMonth.kpis.totalCredit).toBe(1500);
+    expect(decPoint.totalCredit).toBe(lastMonth.kpis.totalCredit);
+    expect(decPoint.driversTotalBalance).toBe(lastMonth.kpis.driversTotalBalance);
+    expect(decPoint.fleetCommission).toBe(lastMonth.kpis.fleetCommission);
+    expect(decPoint.trips).toBe(lastMonth.kpis.totalTrips);
+    expect(lastMonth.kpis.creditDeltaPct).toBe(50); // 1500 vs 1000
+    expect(lastMonth.freshness.monthsIndexed).toBe(3); // deduplicated (Nov, Dec, Jan)
+    expect(lastMonth.freshness.latestDailyDate).toBe("2026-12-31");
+
+    const allTime = computeOverviewForPeriod(staleSnapshot, monthlyDocs, "all_time");
+    const sumMonthlyCredit = allTime.monthlySeries.reduce((s, p) => s + p.totalCredit, 0);
+    const sumYearlyCredit = allTime.yearlySeries.reduce((s, p) => s + p.totalCredit, 0);
+    expect(allTime.kpis.totalCredit).toBe(2500);
+    expect(sumMonthlyCredit).toBe(allTime.kpis.totalCredit);
+    expect(sumYearlyCredit).toBe(allTime.kpis.totalCredit);
+    expect(allTime.kpis.activeLoansOutstanding).toBe(1200); // preserved from snapshot
+
+    const last30 = computeOverviewForPeriod(staleSnapshot, monthlyDocs, "last_30_days");
+    const sumDaily30 = last30.dailySeries.slice(-30).reduce((s, p) => s + p.totalCredit, 0);
+    expect(last30.kpis.totalCredit).toBe(sumDaily30);
+  });
+
+  it("sanitizes raw PostgREST/SQLSTATE 21000 sync errors instead of leaking technical JSON to users", async () => {
+    const cleaned = sanitizeGatewayError(
+      {
+        code: "SYNC_ERROR",
+        message:
+          'Upsert portal_daily_months failed (500): {"code":"21000","details":null,"hint":"Ensure that no rows...","message":"ON CONFLICT DO UPDATE command cannot affect row a second time"}'
+      },
+      "SYNC_ERROR",
+      "Sync couldn't finish right now. Please try refreshing again shortly. Your existing data is safe."
+    );
+    expect(cleaned.message).not.toContain("21000");
+    expect(cleaned.message).not.toContain("ON CONFLICT");
+    expect(cleaned.message).not.toContain("portal_daily_months");
+    expect(cleaned.message).toContain("Your existing data is safe");
+
+    // Clean short human errors pass through untouched
+    const passthrough = sanitizeGatewayError(
+      { code: "BAD_REQUEST", message: "Password must be at least 10 characters long." },
+      "BAD_REQUEST",
+      "Fallback"
+    );
+    expect(passthrough.message).toBe("Password must be at least 10 characters long.");
+
+    // End-to-end syncSupabase action sanitizes raw upstream errors
+    const sbEnv: WorkerEnv = {
+      ...ENV,
+      SUPABASE_URL: "https://proj.supabase.co",
+      SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test",
+      SUPABASE_SYNC_URL: "https://proj.supabase.co/functions/v1/portal-sync",
+      SUPABASE_SYNC_SECRET: "sync_secret_test_value_123"
+    };
+    const ownerJwt = "header." + btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })) + ".sig";
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("/auth/v1/user")) {
+        return new Response(
+          JSON.stringify({ id: "u1", email: "owner@ayoahgo.com", app_metadata: { role: "owner", display_name: "Owner" } }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("script.google.com")) {
+        return new Response(JSON.stringify({ ok: true, data: { ingestPayload: { action: "ingest" }, summary: {} } }), { status: 200 });
+      }
+      if (url.includes("/functions/v1/portal-sync")) {
+        return new Response(
+          JSON.stringify({
+            ok: false,
+            error: {
+              code: "SYNC_ERROR",
+              message: 'Upsert portal_daily_months failed (500): {"code":"21000","message":"ON CONFLICT DO UPDATE"}'
+            }
+          }),
+          { status: 500 }
+        );
+      }
+      return new Response("[]", { status: 200 });
+    };
+
+    const syncRes = await handleWorkerRequest(
+      new Request("https://proxy.example.com/", {
+        method: "POST",
+        headers: { Origin: "http://localhost:5173", Authorization: `Bearer ${ownerJwt}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "syncSupabase", payload: {} })
+      }),
+      sbEnv,
+      { fetchFn: mockFetch }
+    );
+    const syncJson = (await syncRes.json()) as { ok: boolean; error: { code: string; message: string } };
+    expect(syncJson.ok).toBe(false);
+    expect(syncJson.error.message).not.toContain("21000");
+    expect(syncJson.error.message).not.toContain("portal_daily_months");
+    expect(syncJson.error.message).toContain("Your existing data is safe");
   });
 });

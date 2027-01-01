@@ -8,6 +8,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useDriverDrawer } from "../../context/DriverDrawerContext";
 import { useTheme } from "../../context/ThemeContext";
 import { formatCurrency, formatIsoShort, formatNumber, formatPercent, formatWeekDisplayLabel } from "../../utils/format";
+import { toUserFriendlyError } from "../../utils/errorMessages";
 import { StatusBadge } from "../ui/StatusBadge";
 import { ErrorBanner } from "../ui/ErrorBanner";
 import { PrintablePayslipModal } from "../payroll/PrintablePayslipModal";
@@ -33,7 +34,7 @@ export function DriverProfileDrawer() {
         const res = await callPortalApi<DriverProfileResponse>("driverProfile", { driverName: name }, { token });
         if (res.data) setData(res.data);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load driver profile.");
+        setError(toUserFriendlyError(err, "load"));
       } finally {
         setLoading(false);
       }
@@ -62,7 +63,7 @@ export function DriverProfileDrawer() {
       );
       if (res.data) setPayslip(res.data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to load driver statement.");
+      setError(toUserFriendlyError(err, "load"));
     } finally {
       setPayslipLoading(false);
     }
@@ -101,7 +102,13 @@ export function DriverProfileDrawer() {
         }}
       >
         <Stack gap="md">
-          {error && activeDriverName && <ErrorBanner message={error} onRetry={() => load(activeDriverName)} />}
+          {error && activeDriverName && (
+            <ErrorBanner
+              message={error}
+              onRetry={() => load(activeDriverName)}
+              onDismiss={() => setError(null)}
+            />
+          )}
 
           {loading && !data ? (
             <Text size="sm" c="dimmed" ta="center" py="xl">

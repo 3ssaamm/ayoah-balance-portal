@@ -17,6 +17,7 @@ import { DispatchPage } from "./pages/DispatchPage";
 import { MyPayslipsPage } from "./pages/MyPayslipsPage";
 import { SharedPayslipViewPage } from "./pages/SharedPayslipViewPage";
 import { AcceptInvitePage } from "./pages/AcceptInvitePage";
+import { toUserFriendlyError } from "./utils/errorMessages";
 
 function extractSupabaseHashInviteToken(): { token: string; mode: "invite" | "recovery" } | null {
   if (typeof window === "undefined") return null;
@@ -70,7 +71,7 @@ function AuthenticatedPortal({
       await callPortalApi("syncSupabase", {}, { token });
       invalidatePortalCache();
     } catch (err) {
-      setSyncError(err instanceof Error ? err.message : "Failed to sync Google Sheets.");
+      setSyncError(toUserFriendlyError(err, "sync"));
     } finally {
       setRefreshKey((k) => k + 1);
       setIsRefreshing(false);

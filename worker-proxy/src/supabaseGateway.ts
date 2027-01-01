@@ -15,6 +15,7 @@ import type {
   PortalInvitationRecord,
   PortalRole,
   PortalUserRecord,
+  RollupPoint,
   SharedDriverPayslipView,
   SystemHealthResponse,
   TopDriverRow,
@@ -58,28 +59,185 @@ function pctDelta(cur: number, prev: number): number | null {
   return roundToTwo(((cur - prev) / Math.abs(prev)) * 100);
 }
 
-function computeOverviewForPeriod(
+const SHORT_MONTH_LABELS = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+];
+
+const TECHNICAL_ERROR_PATTERN =
+  /\{[\s\S]*"code"|"hint"|"details"|ON CONFLICT|SQLSTATE|PGRST|portal_[a-z_]+|Upsert\s+\w+\s+failed|Prune\s+\w+\s+failed|failed\s*\(5\d\d\)/i;
+
+export function sanitizeGatewayError(
+  err: { code?: string; message?: string } | undefined,
+  fallbackCode: string,
+  fallbackMessage: string
+): { code: string; message: string } {
+  const code = String(err?.code || fallbackCode).trim() || fallbackCode;
+  const rawMessage = String(err?.message || "").trim();
+  if (!rawMessage || TECHNICAL_ERROR_PATTERN.test(rawMessage)) {
+    if (rawMessage) {
+      console.error(`[worker-proxy] Suppressed technical upstream error (${code}):`, rawMessage);
+    }
+    return { code, message: fallbackMessage };
+  }
+  return { code, message: rawMessage };
+}
+
+function parseTimestampMs(iso?: string | null): number {
+  if (!iso) return 0;
+  const ms = Date.parse(String(iso));
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
+function formatMonthShortLabel(monthKey: string, year: number, monthOneBased: number): string {
+  const short = SHORT_MONTH_LABELS[monthOneBased - 1];
+  return short ? `${short} ${year}` : monthKey;
+}
+
+export function computeOverviewForPeriod(
   snapshot: FleetOverviewResponse,
   monthlyDocs: DailyBalanceMonthResponse[],
   period: OverviewPeriod
 ): FleetOverviewResponse {
-  const sortedMonths = [...monthlyDocs].sort((a, b) => a.month.monthKey.localeCompare(b.month.monthKey));
+  // Deduplicate monthly docs by monthKey (keep newest modifiedTime) and sort ascending
+  const byMonthKey = new Map<string, DailyBalanceMonthResponse>();
+  for (const doc of monthlyDocs || []) {
+    if (!doc?.month?.monthKey) continue;
+    const key = doc.month.monthKey;
+    const prevDoc = byMonthKey.get(key);
+    if (!prevDoc || parseTimestampMs(doc.month.modifiedTime) >= parseTimestampMs(prevDoc.month.modifiedTime)) {
+      byMonthKey.set(key, doc);
+    }
+  }
+  const sortedMonths = Array.from(byMonthKey.values()).sort((a, b) =>
+    a.month.monthKey.localeCompare(b.month.monthKey)
+  );
+
+  if (sortedMonths.length === 0) {
+    return {
+      ...snapshot,
+      period,
+      periodLabel: "All Time",
+      topDrivers: snapshot.topDrivers || []
+    };
+  }
+
+  // Reconcile dailySeries, monthlySeries, and yearlySeries directly from the same deduplicated
+  // portal_daily_months documents used for KPI cards so chart tooltips and KPI cards always match 100%.
+  const dailyMap = new Map<
+    string,
+    { gross: number; cash: number; bal: number; trips: number; hours: number }
+  >();
+  const monthlySeries: RollupPoint[] = [];
+  const yearlyMap = new Map<
+    string,
+    { gross: number; cash: number; bal: number; comm: number; trips: number; hours: number }
+  >();
+
+  for (const m of sortedMonths) {
+    const mRows = m.rows || [];
+    if (!mRows.length) continue;
+
+    let mGross = 0;
+    let mCash = 0;
+    let mBal = 0;
+    let mTrips = 0;
+    let mHours = 0;
+
+    for (const r of mRows) {
+      mGross += r.grossFare;
+      mCash += r.cash;
+      mBal += r.balance;
+      mTrips += r.trips;
+      mHours += r.hours;
+
+      if (r.isoDate) {
+        const d = dailyMap.get(r.isoDate) || { gross: 0, cash: 0, bal: 0, trips: 0, hours: 0 };
+        d.gross += r.grossFare;
+        d.cash += r.cash;
+        d.bal += r.balance;
+        d.trips += r.trips;
+        d.hours += r.hours;
+        dailyMap.set(r.isoDate, d);
+      }
+    }
+
+    const rGross = roundToTwo(mGross);
+    const rCash = roundToTwo(mCash);
+    const rBal = roundToTwo(mBal);
+    const rComm = roundToTwo(rGross - rCash - rBal);
+    const rTrips = Math.round(mTrips);
+    const rHours = roundToTwo(mHours);
+
+    monthlySeries.push({
+      period: m.month.monthKey,
+      label: formatMonthShortLabel(m.month.monthKey, m.month.year, m.month.month),
+      totalCredit: rGross,
+      cashCollected: rCash,
+      driversTotalBalance: rBal,
+      trips: rTrips,
+      hoursWorked: rHours,
+      fleetCommission: rComm
+    });
+
+    const yearKey = String(m.month.year);
+    const y = yearlyMap.get(yearKey) || { gross: 0, cash: 0, bal: 0, comm: 0, trips: 0, hours: 0 };
+    y.gross += rGross;
+    y.cash += rCash;
+    y.bal += rBal;
+    y.comm += rComm;
+    y.trips += rTrips;
+    y.hours += rHours;
+    yearlyMap.set(yearKey, y);
+  }
+
+  const dailySeries: RollupPoint[] = Array.from(dailyMap.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([isoDate, d]) => {
+      const credit = roundToTwo(d.gross);
+      const cash = roundToTwo(d.cash);
+      const bal = roundToTwo(d.bal);
+      return {
+        period: isoDate,
+        label: isoDate.slice(5),
+        totalCredit: credit,
+        cashCollected: cash,
+        driversTotalBalance: bal,
+        trips: Math.round(d.trips),
+        hoursWorked: roundToTwo(d.hours),
+        fleetCommission: roundToTwo(credit - cash - bal)
+      };
+    });
+
+  const yearlySeries: RollupPoint[] = Array.from(yearlyMap.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([yearKey, y]) => ({
+      period: yearKey,
+      label: yearKey,
+      totalCredit: roundToTwo(y.gross),
+      cashCollected: roundToTwo(y.cash),
+      driversTotalBalance: roundToTwo(y.bal),
+      trips: Math.round(y.trips),
+      hoursWorked: roundToTwo(y.hours),
+      fleetCommission: roundToTwo(y.comm)
+    }));
+
   const latestMonth = sortedMonths[sortedMonths.length - 1] || null;
   const prevMonth = sortedMonths.length >= 2 ? sortedMonths[sortedMonths.length - 2] : null;
   const prevPrevMonth = sortedMonths.length >= 3 ? sortedMonths[sortedMonths.length - 3] : null;
 
   let periodLabel = "All Time";
-  let targetRows = sortedMonths.flatMap((m) => m.rows);
+  let targetRows = sortedMonths.flatMap((m) => m.rows || []);
   let compareRows: typeof targetRows = [];
 
   if (period === "this_month" && latestMonth) {
     periodLabel = latestMonth.month.label;
-    targetRows = latestMonth.rows;
-    compareRows = prevMonth ? prevMonth.rows : [];
+    targetRows = latestMonth.rows || [];
+    compareRows = prevMonth ? prevMonth.rows || [] : [];
   } else if (period === "last_month" && prevMonth) {
     periodLabel = prevMonth.month.label;
-    targetRows = prevMonth.rows;
-    compareRows = prevPrevMonth ? prevPrevMonth.rows : [];
+    targetRows = prevMonth.rows || [];
+    compareRows = prevPrevMonth ? prevPrevMonth.rows || [] : [];
   } else if (period === "last_30_days") {
     const allDates = Array.from(new Set(targetRows.map((r) => r.isoDate))).sort();
     const recent30 = new Set(allDates.slice(-30));
@@ -90,8 +248,8 @@ function computeOverviewForPeriod(
   } else if (period === "this_year") {
     const targetYear = latestMonth ? latestMonth.month.year : new Date().getUTCFullYear();
     periodLabel = `${targetYear} Year to Date`;
-    targetRows = sortedMonths.filter((m) => m.month.year === targetYear).flatMap((m) => m.rows);
-    compareRows = sortedMonths.filter((m) => m.month.year === targetYear - 1).flatMap((m) => m.rows);
+    targetRows = sortedMonths.filter((m) => m.month.year === targetYear).flatMap((m) => m.rows || []);
+    compareRows = sortedMonths.filter((m) => m.month.year === targetYear - 1).flatMap((m) => m.rows || []);
   }
 
   const sumRows = (rows: typeof targetRows) => {
@@ -107,12 +265,15 @@ function computeOverviewForPeriod(
       trips += r.trips;
       hours += r.hours;
     }
+    const rGross = roundToTwo(gross);
+    const rCash = roundToTwo(cash);
+    const rBal = roundToTwo(bal);
     return {
-      gross: roundToTwo(gross),
-      cash: roundToTwo(cash),
-      bal: roundToTwo(bal),
-      comm: roundToTwo(gross - cash - bal),
-      trips,
+      gross: rGross,
+      cash: rCash,
+      bal: rBal,
+      comm: roundToTwo(rGross - rCash - rBal),
+      trips: Math.round(trips),
       hours: roundToTwo(hours)
     };
   };
@@ -146,14 +307,36 @@ function computeOverviewForPeriod(
     .sort((a, b) => b.grossFare - a.grossFare)
     .slice(0, 12);
 
-  if (period === "all_time" || sortedMonths.length === 0) {
-    return {
-      ...snapshot,
-      period,
-      periodLabel: "All Time",
-      topDrivers
-    };
+  let creditDeltaPct: number | null = null;
+  let commissionDeltaPct: number | null = null;
+  let tripsDeltaPct: number | null = null;
+
+  if (period === "all_time") {
+    if (monthlySeries.length >= 2) {
+      const prevM = monthlySeries[monthlySeries.length - 2];
+      const currM = monthlySeries[monthlySeries.length - 1];
+      creditDeltaPct = pctDelta(currM.totalCredit, prevM.totalCredit);
+      commissionDeltaPct = pctDelta(currM.fleetCommission || 0, prevM.fleetCommission || 0);
+      tripsDeltaPct = pctDelta(currM.trips, prevM.trips);
+    }
+  } else if (compareRows.length) {
+    creditDeltaPct = pctDelta(cur.gross, prev.gross);
+    commissionDeltaPct = pctDelta(cur.comm, prev.comm);
+    tripsDeltaPct = pctDelta(cur.trips, prev.trips);
   }
+
+  const latestDailyDate =
+    dailySeries.length > 0
+      ? dailySeries[dailySeries.length - 1].period
+      : snapshot.freshness?.latestDailyDate || null;
+
+  const reconciledFreshness = snapshot.freshness
+    ? {
+        ...snapshot.freshness,
+        monthsIndexed: sortedMonths.length,
+        latestDailyDate
+      }
+    : snapshot.freshness;
 
   return {
     ...snapshot,
@@ -167,10 +350,14 @@ function computeOverviewForPeriod(
       fleetCommission: cur.comm,
       totalTrips: cur.trips,
       totalHours: cur.hours,
-      creditDeltaPct: compareRows.length ? pctDelta(cur.gross, prev.gross) : null,
-      commissionDeltaPct: compareRows.length ? pctDelta(cur.comm, prev.comm) : null,
-      tripsDeltaPct: compareRows.length ? pctDelta(cur.trips, prev.trips) : null
+      creditDeltaPct,
+      commissionDeltaPct,
+      tripsDeltaPct
     },
+    dailySeries,
+    monthlySeries,
+    yearlySeries,
+    freshness: reconciledFreshness,
     topDrivers
   };
 }
@@ -538,12 +725,32 @@ async function callPortalSyncEdge(
     },
     body: JSON.stringify(bodyObj)
   });
-  const json = (await res.json()) as {
+  let json: {
     ok?: boolean;
     data?: Record<string, unknown>;
     error?: { code: string; message: string };
   };
-  return { ok: Boolean(res.ok && json.ok), status: res.status, data: json.data, error: json.error };
+  try {
+    json = (await res.json()) as typeof json;
+  } catch {
+    return {
+      ok: false,
+      status: res.status || 502,
+      error: {
+        code: "SYNC_UNAVAILABLE",
+        message: "Sync service is temporarily unavailable. Please try refreshing again shortly."
+      }
+    };
+  }
+  const ok = Boolean(res.ok && json.ok);
+  const safeError = ok
+    ? undefined
+    : sanitizeGatewayError(
+        json.error,
+        "SYNC_ERROR",
+        "Sync couldn't finish right now. Please try refreshing again shortly. Your existing data is safe."
+      );
+  return { ok, status: res.status, data: json.data, error: safeError };
 }
 
 async function fetchSyncStatus(
@@ -640,12 +847,26 @@ async function triggerGasSync(
     };
   }
   if (!gasRes.ok || !gasRes.data?.ingestPayload) {
-    return { ok: false, error: gasRes.error || { code: "SYNC_ERROR", message: "GAS failed to build sync bundle." } };
+    return {
+      ok: false,
+      error: sanitizeGatewayError(
+        gasRes.error,
+        "SYNC_ERROR",
+        "Unable to collect the latest spreadsheet data right now. Please try refreshing again shortly."
+      )
+    };
   }
 
   const edgeRes = await callPortalSyncEdge(fetchImpl, env, gasRes.data.ingestPayload);
   if (!edgeRes.ok) {
-    return { ok: false, error: edgeRes.error || { code: "SYNC_ERROR", message: "Supabase ingest failed." } };
+    return {
+      ok: false,
+      error: sanitizeGatewayError(
+        edgeRes.error,
+        "SYNC_ERROR",
+        "Sync couldn't finish right now. Please try refreshing again shortly. Your existing data is safe."
+      )
+    };
   }
 
   return {
@@ -1839,7 +2060,7 @@ export async function handleSupabaseAction(
         { method: "GET", headers: supabaseHeaders(env, bearerToken) }
       ),
       fetchImpl(
-        `${base}/rest/v1/portal_daily_months?select=payload&order=year.desc,month.desc&limit=24`,
+        `${base}/rest/v1/portal_daily_months?select=payload&order=year.desc,month.desc&limit=120`,
         { method: "GET", headers: supabaseHeaders(env, bearerToken) }
       ),
       fetchSyncStatus(fetchImpl, env, bearerToken)

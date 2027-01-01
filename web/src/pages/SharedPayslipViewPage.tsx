@@ -8,6 +8,7 @@ import { DriverPayslipBody } from "../components/payroll/DriverPayslipBody";
 import { PageSkeleton } from "../components/ui/Skeleton";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { formatIsoShort } from "../utils/format";
+import { toUserFriendlyError } from "../utils/errorMessages";
 
 /**
  * Standalone public read-only payslip page validated strictly by an HMAC share token.
@@ -24,7 +25,7 @@ export function SharedPayslipViewPage() {
     let active = true;
     const run = async () => {
       if (!shareToken) {
-        setError("Missing payslip share token.");
+        setError("This link is no longer valid or has expired. Please request a new one.");
         setLoading(false);
         return;
       }
@@ -37,7 +38,7 @@ export function SharedPayslipViewPage() {
         }
       } catch (err) {
         if (active) {
-          setError(err instanceof Error ? err.message : "Share link is invalid or expired.");
+          setError(toUserFriendlyError(err, "share"));
         }
       } finally {
         if (active) setLoading(false);

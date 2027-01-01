@@ -15,6 +15,7 @@ import { StatusBadge } from "../components/ui/StatusBadge";
 import { PrintablePayslipModal } from "../components/payroll/PrintablePayslipModal";
 import { LedgersPage } from "./LedgersPage";
 import { extractWeekSortDate, formatCurrency, formatPercent, formatWeekDisplayLabel, getWeekMonthBucket } from "../utils/format";
+import { toUserFriendlyError } from "../utils/errorMessages";
 
 type PayrollSubTab = "settings" | "advances" | "ledgers";
 
@@ -68,7 +69,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
           setData(res.data);
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load weekly payroll.");
+        setError(toUserFriendlyError(err, "load"));
       } finally {
         setLoading(false);
       }
@@ -91,7 +92,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
       );
       if (res.data) setPayslip(res.data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load driver payslip.");
+      setError(toUserFriendlyError(err, "load"));
     } finally {
       setPayslipLoading(false);
     }
@@ -450,7 +451,7 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
 
       {error && (
         <div className="px-6 py-3 border-b border-[var(--border-subtle)]">
-          <ErrorBanner message={error} onRetry={() => load(selectedWeek || undefined)} />
+          <ErrorBanner message={error} onRetry={() => load(selectedWeek || undefined)} onDismiss={() => setError(null)} />
         </div>
       )}
 

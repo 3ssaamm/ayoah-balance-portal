@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Alert, Button, Group, Modal, PasswordInput, Stack, Text } from "@mantine/core";
 import { CheckCircle2, KeyRound } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
+import { toUserFriendlyError } from "../../utils/errorMessages";
 
 interface ChangePasswordModalProps {
   open: boolean;
@@ -58,7 +59,7 @@ export function ChangePasswordModal({ open, onClose }: ChangePasswordModalProps)
       setConfirmPassword("");
       setSuccessMsg("Password updated. Your session remains active with the new credentials.");
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to update password.");
+      setErrorMsg(toUserFriendlyError(err, "password"));
     } finally {
       setSubmitting(false);
     }

@@ -6,10 +6,72 @@
  * making external HTTP requests from Apps Script.
  */
 
+function _syncTsMs_(iso) {
+  if (!iso) return 0;
+  var ms = Date.parse(String(iso));
+  return isNaN(ms) ? 0 : ms;
+}
+
+/**
+ * Deduplicates upsert payload arrays by key so PostgREST ON CONFLICT batches never
+ * contain two rows targeting the same primary/conflict key (prevents SQLSTATE 21000).
+ */
+function dedupeRecordsByKey(records, keyFn, modifiedTimeFn) {
+  var list = Array.isArray(records) ? records : [];
+  var byKey = {};
+  var order = [];
+
+  for (var i = 0; i < list.length; i++) {
+    var rec = list[i];
+    if (!rec) continue;
+    var key = String(keyFn(rec) || "");
+    if (!key) continue;
+
+    if (!byKey[key]) {
+      byKey[key] = rec;
+      order.push(key);
+      continue;
+    }
+
+    if (typeof modifiedTimeFn === "function") {
+      var exMs = _syncTsMs_(modifiedTimeFn(byKey[key]));
+      var incMs = _syncTsMs_(modifiedTimeFn(rec));
+      if (incMs >= exMs) {
+        byKey[key] = rec;
+      }
+    } else {
+      byKey[key] = rec;
+    }
+  }
+
+  var out = [];
+  for (var k = 0; k < order.length; k++) {
+    out.push(byKey[order[k]]);
+  }
+  return out;
+}
+
+function dedupeStringKeys(keys) {
+  var list = Array.isArray(keys) ? keys : [];
+  var seen = {};
+  var out = [];
+  for (var i = 0; i < list.length; i++) {
+    var val = String(list[i] || "").trim();
+    if (!val || seen[val]) continue;
+    seen[val] = true;
+    out.push(val);
+  }
+  return out;
+}
+
 function _buildDailyMonthRecord(config, monthKey, preloadedParsedByKey, indexEntries) {
   var parsed = preloadedParsedByKey && preloadedParsedByKey[monthKey];
   if (parsed && indexEntries) {
-    var monthEntries = indexEntries.filter(function (e) { return e.kind === "daily_month"; });
+    var monthEntries = dedupeRecordsByKey(
+      indexEntries.filter(function (e) { return e.kind === "daily_month"; }),
+      function (e) { return e.key; },
+      function (e) { return e.modifiedTime; }
+    );
     monthEntries.sort(function (a, b) { return b.key.localeCompare(a.key); });
     var availableMonths = monthEntries.map(_formatMonthMeta);
     var targetMeta = null;
@@ -237,14 +299,35 @@ function syncPortalToSupabase(config, options) {
   }
 
   var ssAdmin = (syncRes && syncRes.indexEntries && syncRes.allRollupRows) ? null : getAdminSpreadsheet(config);
-  var indexEntries = (syncRes && syncRes.indexEntries) ? syncRes.indexEntries : readDriveIndex(ssAdmin);
-  var allMonthKeys = syncRes && syncRes.allMonthKeys
-    ? syncRes.allMonthKeys
-    : indexEntries.filter(function (e) { return e.kind === "daily_month"; }).map(function (e) { return e.key; });
-  var allWeekKeys = syncRes && syncRes.allWeekKeys
-    ? syncRes.allWeekKeys
-    : indexEntries.filter(function (e) { return e.kind === "weekly_payroll"; }).map(function (e) { return e.key; });
+  var rawIndexEntries = (syncRes && syncRes.indexEntries) ? syncRes.indexEntries : readDriveIndex(ssAdmin);
+  var indexEntries = dedupeRecordsByKey(
+    rawIndexEntries,
+    function (e) { return e.kind + "::" + e.key; },
+    function (e) { return e.modifiedTime; }
+  );
+  if (syncRes && Array.isArray(syncRes.warnings) && syncRes.warnings.length > 0) {
+    warnings = warnings.concat(syncRes.warnings);
+  }
+  var allMonthKeys = dedupeStringKeys(
+    syncRes && syncRes.allMonthKeys
+      ? syncRes.allMonthKeys
+      : indexEntries.filter(function (e) { return e.kind === "daily_month"; }).map(function (e) { return e.key; })
+  );
+  var allWeekKeys = dedupeStringKeys(
+    syncRes && syncRes.allWeekKeys
+      ? syncRes.allWeekKeys
+      : indexEntries.filter(function (e) { return e.kind === "weekly_payroll"; }).map(function (e) { return e.key; })
+  );
   var rollupRowsAll = (syncRes && syncRes.allRollupRows) ? syncRes.allRollupRows : readFleetRollupCacheRows(ssAdmin);
+  if (typeof deduplicateRollupRows === "function") {
+    var activeFileByMonth = {};
+    for (var ai = 0; ai < indexEntries.length; ai++) {
+      if (indexEntries[ai].kind === "daily_month") {
+        activeFileByMonth[indexEntries[ai].key] = indexEntries[ai].fileId;
+      }
+    }
+    rollupRowsAll = deduplicateRollupRows(rollupRowsAll, Object.keys(activeFileByMonth).length > 0 ? activeFileByMonth : null);
+  }
 
   if (opts.backfillKind === "dispatch") {
     var dispOffset = Math.max(0, Number(opts.offset || 0));
@@ -256,14 +339,16 @@ function syncPortalToSupabase(config, options) {
     var dispatchPayrolls = dispOffset === 0 ? buildDispatchPayrollRecords(config, warnings, wtData, dispatchBonusMap) : [];
     var perfSnap = computeRollingPerformanceKpis(rollupRowsAll, 6);
     var effAll = buildDispatchEfficiencyRecords(config, effSlice, null, warnings, wtData);
+    var dedupedEffAll = dedupeRecordsByKey(effAll, function (r) { return r.month_key; });
+    var dedupedDispatchPayrolls = dedupeRecordsByKey(dispatchPayrolls, function (r) { return r.period_key; }, function (r) { return r.modified_time; });
     return {
       ingestPayload: {
         action: "ingest",
         snapshots: [
           { snapshot_key: "performance_kpis", min_role: "dispatcher", payload: perfSnap }
         ],
-        dispatchEfficiency: effAll,
-        dispatchPayrolls: dispatchPayrolls
+        dispatchEfficiency: dedupedEffAll,
+        dispatchPayrolls: dedupedDispatchPayrolls
       },
       summary: {
         mode: "backfill_dispatch",
@@ -271,8 +356,8 @@ function syncPortalToSupabase(config, options) {
         processed: effSlice.length,
         total: allMonthKeys.length,
         hasMore: dispOffset + effSlice.length < allMonthKeys.length,
-        dispatchEfficiencyCount: effAll.length,
-        dispatchPayrollCount: dispatchPayrolls.length,
+        dispatchEfficiencyCount: dedupedEffAll.length,
+        dispatchPayrollCount: dedupedDispatchPayrolls.length,
         warnings: warnings
       }
     };
@@ -324,6 +409,12 @@ function syncPortalToSupabase(config, options) {
       }
     }
 
+    dailyBatch = dedupeRecordsByKey(dailyBatch, function (r) { return r.month_key; }, function (r) { return r.modified_time; });
+    effBatch = dedupeRecordsByKey(effBatch, function (r) { return r.month_key; });
+    dispatchPayrollBatch = dedupeRecordsByKey(dispatchPayrollBatch, function (r) { return r.period_key; }, function (r) { return r.modified_time; });
+    weeklyBatch = dedupeRecordsByKey(weeklyBatch, function (r) { return r.week_key; }, function (r) { return r.modified_time; });
+    driverPayslipBatch = dedupeRecordsByKey(driverPayslipBatch, function (r) { return r.week_key + "\u0000" + String(r.driver_name || "").trim(); });
+
     return {
       ingestPayload: {
         action: "ingest",
@@ -348,7 +439,7 @@ function syncPortalToSupabase(config, options) {
 
   var forceRebuild = Boolean(opts.forceFullRebuild);
   var preloadedParsedByKey = (syncRes && syncRes.parsedMonthlyByKey) || {};
-  var changedMonths = (syncRes && syncRes.changedMonthKeys) ? syncRes.changedMonthKeys.slice() : [];
+  var changedMonths = dedupeStringKeys((syncRes && syncRes.changedMonthKeys) ? syncRes.changedMonthKeys : []);
   if (forceRebuild && allMonthKeys.length > 0 && changedMonths.indexOf(allMonthKeys[0]) === -1) {
     changedMonths.unshift(allMonthKeys[0]);
   }
@@ -356,7 +447,7 @@ function syncPortalToSupabase(config, options) {
     changedMonths = changedMonths.slice(0, 5);
   }
 
-  var changedWeeks = (syncRes && syncRes.changedWeekKeys) ? syncRes.changedWeekKeys.slice() : [];
+  var changedWeeks = dedupeStringKeys((syncRes && syncRes.changedWeekKeys) ? syncRes.changedWeekKeys : []);
   if (forceRebuild && allWeekKeys.length > 0 && changedWeeks.indexOf(allWeekKeys[0]) === -1) {
     changedWeeks.unshift(allWeekKeys[0]);
   }
@@ -456,16 +547,23 @@ function syncPortalToSupabase(config, options) {
     { snapshot_key: "performance_kpis", min_role: "dispatcher", payload: perfKpis }
   ];
 
+  var dedupedSnapshots = dedupeRecordsByKey(snapshots, function (r) { return r.snapshot_key; });
+  var dedupedDailyRecords = dedupeRecordsByKey(dailyRecords, function (r) { return r.month_key; }, function (r) { return r.modified_time; });
+  var dedupedDispatchEff = dedupeRecordsByKey(dispatchEffRecords, function (r) { return r.month_key; });
+  var dedupedDispatchPay = dedupeRecordsByKey(dispatchPayRecords, function (r) { return r.period_key; }, function (r) { return r.modified_time; });
+  var dedupedWeeklyRecords = dedupeRecordsByKey(weeklyRecords, function (r) { return r.week_key; }, function (r) { return r.modified_time; });
+  var dedupedDriverPayslips = dedupeRecordsByKey(driverPayslips, function (r) { return r.week_key + "\u0000" + String(r.driver_name || "").trim(); });
+
   var nowIso = new Date().toISOString();
   return {
     ingestPayload: {
       action: "ingest",
-      snapshots: snapshots,
-      dailyMonths: dailyRecords,
-      dispatchEfficiency: dispatchEffRecords,
-      dispatchPayrolls: dispatchPayRecords,
-      weeklyPayrolls: weeklyRecords,
-      driverPayslips: driverPayslips,
+      snapshots: dedupedSnapshots,
+      dailyMonths: dedupedDailyRecords,
+      dispatchEfficiency: dedupedDispatchEff,
+      dispatchPayrolls: dedupedDispatchPay,
+      weeklyPayrolls: dedupedWeeklyRecords,
+      driverPayslips: dedupedDriverPayslips,
       keepMonthKeys: allMonthKeys,
       keepWeekKeys: allWeekKeys,
       syncStatus: {
@@ -481,15 +579,23 @@ function syncPortalToSupabase(config, options) {
     summary: {
       indexedMonths: allMonthKeys.length,
       indexedWeeks: allWeekKeys.length,
-      syncedMonths: dailyRecords.length,
-      syncedWeeks: weeklyRecords.length,
-      syncedDriverPayslips: driverPayslips.length,
-      dispatchEfficiencyMonths: dispatchEffRecords.length,
-      dispatchPayrollPeriods: dispatchPayRecords.length,
+      syncedMonths: dedupedDailyRecords.length,
+      syncedWeeks: dedupedWeeklyRecords.length,
+      syncedDriverPayslips: dedupedDriverPayslips.length,
+      dispatchEfficiencyMonths: dedupedDispatchEff.length,
+      dispatchPayrollPeriods: dedupedDispatchPay.length,
       latestDailyDate: overviewRes.freshness ? overviewRes.freshness.latestDailyDate : null,
       syncedAt: nowIso,
       refreshedAt: nowIso,
       warnings: warnings
     }
+  };
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    dedupeRecordsByKey: dedupeRecordsByKey,
+    dedupeStringKeys: dedupeStringKeys,
+    syncPortalToSupabase: syncPortalToSupabase
   };
 }

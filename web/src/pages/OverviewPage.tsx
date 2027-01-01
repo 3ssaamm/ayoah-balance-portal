@@ -21,6 +21,7 @@ import { MetricStrip } from "../components/ui/MetricStrip";
 import { PageSkeleton } from "../components/ui/Skeleton";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { formatCurrency, formatIsoShort, formatNumber, formatWeekDisplayLabel } from "../utils/format";
+import { toUserFriendlyError } from "../utils/errorMessages";
 
 type SeriesGrain = "daily" | "monthly" | "yearly";
 
@@ -59,7 +60,7 @@ export function OverviewPage({ refreshKey }: { refreshKey: number }) {
         const res = await callPortalApi<FleetOverviewResponse>("overview", { period: p }, { token });
         if (res.data) setData(res.data);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load fleet overview.");
+        setError(toUserFriendlyError(err, "load"));
       } finally {
         setLoading(false);
       }
@@ -179,7 +180,7 @@ export function OverviewPage({ refreshKey }: { refreshKey: number }) {
 
       {error && (
         <div className="px-6 py-3 border-b border-[var(--border-subtle)]">
-          <ErrorBanner message={error} onRetry={() => load(period)} />
+          <ErrorBanner message={error} onRetry={() => load(period)} onDismiss={() => setError(null)} />
         </div>
       )}
 

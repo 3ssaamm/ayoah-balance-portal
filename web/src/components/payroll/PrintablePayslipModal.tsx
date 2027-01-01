@@ -5,6 +5,7 @@ import type { DriverPayslipDetail, PayslipShareLinkResponse } from "@shared/type
 import { callPortalApi } from "../../api/client";
 import { useAuth } from "../../context/AuthContext";
 import { formatCurrency, formatIsoShort } from "../../utils/format";
+import { toUserFriendlyError } from "../../utils/errorMessages";
 import { DriverPayslipBody } from "./DriverPayslipBody";
 
 export function PrintablePayslipModal({
@@ -42,7 +43,7 @@ export function PrintablePayslipModal({
       const baseOrigin = window.location.origin + window.location.pathname;
       return `${baseOrigin}${res.data.sharePath}`;
     } catch (err) {
-      setShareError(err instanceof Error ? err.message : "Failed to generate share link.");
+      setShareError(toUserFriendlyError(err, "share"));
       return null;
     } finally {
       setSharing(false);

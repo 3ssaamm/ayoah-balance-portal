@@ -7,6 +7,7 @@ import { useAuth } from "../context/AuthContext";
 import { useTheme, type ThemePreference } from "../context/ThemeContext";
 import { AyoahLogo } from "../components/brand/AyoahLogo";
 import { StatusBadge } from "../components/ui/StatusBadge";
+import { toUserFriendlyError } from "../utils/errorMessages";
 
 export function LoginPage() {
   const { login, demoLogin } = useAuth();
@@ -39,7 +40,7 @@ export function LoginPage() {
         await login(email, password, rememberMe);
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : forgotMode ? "Failed to send reset link." : "Sign in failed.");
+      setErrorMsg(toUserFriendlyError(err, forgotMode ? "generic" : "auth"));
     } finally {
       setSubmitting(false);
     }
@@ -51,7 +52,7 @@ export function LoginPage() {
     try {
       await demoLogin();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Demo login failed.");
+      setErrorMsg(toUserFriendlyError(err, "auth"));
     } finally {
       setSubmitting(false);
     }

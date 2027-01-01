@@ -100,23 +100,81 @@ async function verifySyncSecret(supabaseUrl: string, serviceKey: string, incomin
   return constantTimeEqual(incomingHash, expectedHash);
 }
 
+class SyncEdgeError extends Error {
+  code: string;
+  status: number;
+  constructor(code: string, message: string, status = 500) {
+    super(message);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+function parseIsoMs(val: unknown): number {
+  if (!val) return 0;
+  const ms = Date.parse(String(val));
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
+function dedupeRowsByConflictKeys(rows: unknown[], onConflict: string, table: string): unknown[] {
+  if (!rows.length) return rows;
+  const cols = onConflict
+    .split(",")
+    .map((c) => c.trim())
+    .filter(Boolean);
+  if (!cols.length) return rows;
+
+  const map = new Map<string, Record<string, unknown>>();
+  let dropped = 0;
+
+  for (const item of rows) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const key = cols.map((c) => String(rec[c] ?? "")).join("\u0000");
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, rec);
+      continue;
+    }
+    dropped++;
+    const exMs = parseIsoMs(existing.modified_time);
+    const incMs = parseIsoMs(rec.modified_time);
+    if (incMs >= exMs) {
+      map.set(key, rec);
+    }
+  }
+
+  if (dropped > 0) {
+    console.warn(`[portal-sync] Deduplicated ${dropped} duplicate row(s) for ${table} on (${onConflict}).`);
+  }
+  return Array.from(map.values());
+}
+
 async function upsertRest(
   supabaseUrl: string,
   serviceKey: string,
   table: string,
   onConflict: string,
   rows: unknown[]
-): Promise<void> {
-  if (!rows.length) return;
+): Promise<number> {
+  const deduped = dedupeRowsByConflictKeys(rows, onConflict, table);
+  if (!deduped.length) return 0;
   const res = await fetch(`${supabaseUrl}/rest/v1/${table}?on_conflict=${encodeURIComponent(onConflict)}`, {
     method: "POST",
     headers: serviceHeaders(serviceKey, { Prefer: "resolution=merge-duplicates,return=minimal" }),
-    body: JSON.stringify(rows)
+    body: JSON.stringify(deduped)
   });
   if (!res.ok) {
     const txt = await res.text();
-    throw new Error(`Upsert ${table} failed (${res.status}): ${txt}`);
+    console.error(`[portal-sync] Upsert ${table} failed (${res.status}):`, txt);
+    const isConflict = txt.includes('"21000"') || txt.includes('"23505"') || txt.includes("ON CONFLICT");
+    throw new SyncEdgeError(
+      isConflict ? "SYNC_CONFLICT" : "SYNC_DB_ERROR",
+      "Sync couldn't finish saving the latest records right now. Please try refreshing again shortly.",
+      500
+    );
   }
+  return deduped.length;
 }
 
 async function pruneMissingKeys(
@@ -126,8 +184,9 @@ async function pruneMissingKeys(
   keyCol: string,
   keepKeys: string[]
 ): Promise<void> {
-  if (!keepKeys.length) return;
-  const quotedList = keepKeys.map((k) => `"${String(k).replace(/"/g, "")}"`).join(",");
+  const uniqueKeys = Array.from(new Set(keepKeys.map((k) => String(k || "").trim()).filter(Boolean)));
+  if (!uniqueKeys.length) return;
+  const quotedList = uniqueKeys.map((k) => `"${k.replace(/"/g, "")}"`).join(",");
   const res = await fetch(
     `${supabaseUrl}/rest/v1/${table}?${keyCol}=not.in.(${encodeURIComponent(quotedList)})`,
     {
@@ -137,7 +196,12 @@ async function pruneMissingKeys(
   );
   if (!res.ok) {
     const txt = await res.text();
-    throw new Error(`Prune ${table} failed (${res.status}): ${txt}`);
+    console.error(`[portal-sync] Prune ${table} failed (${res.status}):`, txt);
+    throw new SyncEdgeError(
+      "SYNC_PRUNE_ERROR",
+      "Sync couldn't finish cleaning up older records right now. Please try refreshing again shortly.",
+      500
+    );
   }
 }
 
@@ -732,42 +796,36 @@ Deno.serve(async (req: Request) => {
         : [];
       const syncStatus = body.syncStatus as Record<string, unknown> | undefined;
 
-      await upsertRest(
-        supabaseUrl,
-        serviceKey,
-        "portal_snapshots",
-        "snapshot_key",
-        snapshots.map((s) => ({ ...s, synced_at: nowIso }))
-      );
-      await upsertRest(
+      // Persist base detail tables first so snapshots & sync_status only advance after detail writes succeed.
+      const dailyMonthsUpserted = await upsertRest(
         supabaseUrl,
         serviceKey,
         "portal_daily_months",
         "month_key",
         dailyMonths.map((d) => ({ ...d, synced_at: nowIso }))
       );
-      await upsertRest(
+      const weeklyPayrollsUpserted = await upsertRest(
         supabaseUrl,
         serviceKey,
         "portal_weekly_payrolls",
         "week_key",
         weeklyPayrolls.map((w) => ({ ...w, synced_at: nowIso }))
       );
-      await upsertRest(
+      const dispatchEfficiencyUpserted = await upsertRest(
         supabaseUrl,
         serviceKey,
         "portal_dispatch_efficiency",
         "month_key",
         dispatchEfficiency.map((de) => ({ ...de, synced_at: nowIso }))
       );
-      await upsertRest(
+      const dispatchPayrollsUpserted = await upsertRest(
         supabaseUrl,
         serviceKey,
         "portal_dispatch_payrolls",
         "period_key",
         dispatchPayrolls.map((dp) => ({ ...dp, synced_at: nowIso }))
       );
-      await upsertRest(
+      const driverPayslipsUpserted = await upsertRest(
         supabaseUrl,
         serviceKey,
         "portal_driver_payslips",
@@ -782,6 +840,14 @@ Deno.serve(async (req: Request) => {
       if (Array.isArray(body.keepWeekKeys) && body.keepWeekKeys.length > 0) {
         await pruneMissingKeys(supabaseUrl, serviceKey, "portal_weekly_payrolls", "week_key", body.keepWeekKeys as string[]);
       }
+
+      const snapshotsUpserted = await upsertRest(
+        supabaseUrl,
+        serviceKey,
+        "portal_snapshots",
+        "snapshot_key",
+        snapshots.map((s) => ({ ...s, synced_at: nowIso }))
+      );
 
       if (syncStatus) {
         await upsertRest(supabaseUrl, serviceKey, "portal_sync_status", "id", [
@@ -802,21 +868,31 @@ Deno.serve(async (req: Request) => {
         ok: true,
         data: {
           syncedAt: nowIso,
-          snapshotsUpserted: snapshots.length,
-          dailyMonthsUpserted: dailyMonths.length,
-          weeklyPayrollsUpserted: weeklyPayrolls.length,
-          dispatchEfficiencyUpserted: dispatchEfficiency.length,
-          dispatchPayrollsUpserted: dispatchPayrolls.length,
-          driverPayslipsUpserted: driverPayslips.length
+          snapshotsUpserted,
+          dailyMonthsUpserted,
+          weeklyPayrollsUpserted,
+          dispatchEfficiencyUpserted,
+          dispatchPayrollsUpserted,
+          driverPayslipsUpserted
         }
       });
     }
 
     return jsonResponse(400, { ok: false, error: { code: "BAD_REQUEST", message: `Unsupported action: ${action}` } });
   } catch (err) {
+    if (err instanceof SyncEdgeError) {
+      return jsonResponse(err.status, {
+        ok: false,
+        error: { code: err.code, message: err.message }
+      });
+    }
+    console.error("[portal-sync] Unhandled error:", err);
     return jsonResponse(500, {
       ok: false,
-      error: { code: "SYNC_ERROR", message: err instanceof Error ? err.message : "Edge sync error." }
+      error: {
+        code: "SYNC_ERROR",
+        message: "Sync encountered a temporary server error. Please try refreshing again shortly."
+      }
     });
   }
 });

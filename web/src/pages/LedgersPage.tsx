@@ -12,6 +12,7 @@ import { PageSkeleton } from "../components/ui/Skeleton";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { formatCurrency, formatIsoShort, formatPercent } from "../utils/format";
+import { toUserFriendlyError } from "../utils/errorMessages";
 
 export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: number; embedded?: boolean }) {
   const { token } = useAuth();
@@ -37,7 +38,7 @@ export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: numb
       const res = await callPortalApi<LoansAndPromosResponse>("ledgers", {}, { token });
       if (res.data) setData(res.data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load Master DB ledgers.");
+      setError(toUserFriendlyError(err, "load"));
     } finally {
       setLoading(false);
     }
@@ -222,6 +223,12 @@ export function LedgersPage({ refreshKey, embedded = false }: { refreshKey: numb
           </div>
         }
       />
+
+      {error && (
+        <div className="px-6 py-3 border-b border-[var(--border-subtle)]">
+          <ErrorBanner message={error} onRetry={() => load()} onDismiss={() => setError(null)} />
+        </div>
+      )}
 
       {data.promoSummary.missingStartDateCount > 0 && (
         <div className="px-5 sm:px-6 py-2.5 border-b border-[var(--border-subtle)]">

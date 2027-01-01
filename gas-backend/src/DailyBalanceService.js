@@ -23,6 +23,9 @@ function _getIndexedMonths(config, ssAdmin) {
     refreshPortalIndexAndCache(config, false);
     entries = readDriveIndex(ssAdmin).filter(function (e) { return e.kind === "daily_month"; });
   }
+  if (typeof deduplicateIndexEntries === "function") {
+    entries = deduplicateIndexEntries(entries);
+  }
   entries.sort(function (a, b) { return b.key.localeCompare(a.key); });
   return entries;
 }

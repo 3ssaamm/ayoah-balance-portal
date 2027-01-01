@@ -341,10 +341,119 @@ function _scanWeeklyReportsFromDrive(weeklyFolderId, existingWeeklyById, exclude
   return discovered;
 }
 
+function _parseIsoTimestampMs(iso) {
+  if (!iso) return 0;
+  var ms = Date.parse(String(iso));
+  return isNaN(ms) ? 0 : ms;
+}
+
+function _looksLikeDuplicateCopyName(name) {
+  return /^\s*copy\s+of\b|\bbackup\b|\(\d+\)\s*$/i.test(String(name || "").trim());
+}
+
+/**
+ * Deduplicates DriveIndex entries by (kind, key), keeping the newest modifiedTime
+ * (tie-breaking against "Copy of ..." / backup names) and recording masked warnings.
+ */
+function deduplicateIndexEntries(entries, warnings) {
+  var list = Array.isArray(entries) ? entries : [];
+  var byComposite = {};
+  var order = [];
+
+  for (var i = 0; i < list.length; i++) {
+    var item = list[i];
+    if (!item || !item.key) continue;
+    var kind = item.kind || "daily_month";
+    var composite = kind + "::" + item.key;
+    if (!byComposite[composite]) {
+      byComposite[composite] = item;
+      order.push(composite);
+      continue;
+    }
+
+    var existing = byComposite[composite];
+    var incMs = _parseIsoTimestampMs(item.modifiedTime);
+    var exMs = _parseIsoTimestampMs(existing.modifiedTime);
+    var incomingWins = false;
+    if (incMs > exMs) {
+      incomingWins = true;
+    } else if (incMs === exMs) {
+      var exLooksCopy = _looksLikeDuplicateCopyName(existing.fileName || existing.label);
+      var incLooksCopy = _looksLikeDuplicateCopyName(item.fileName || item.label);
+      if (exLooksCopy && !incLooksCopy) {
+        incomingWins = true;
+      }
+    }
+
+    var winner = incomingWins ? item : existing;
+    var loser = incomingWins ? existing : item;
+    byComposite[composite] = winner;
+
+    if (Array.isArray(warnings) && winner.fileId !== loser.fileId) {
+      var winMask = "..." + String(winner.fileId || "").slice(-6);
+      var loseMask = "..." + String(loser.fileId || "").slice(-6);
+      warnings.push(
+        "Duplicate " + kind + " skipped for " + winner.key + " (kept " + winMask + ", skipped " + loseMask + ")"
+      );
+    }
+  }
+
+  var out = [];
+  for (var k = 0; k < order.length; k++) {
+    out.push(byComposite[order[k]]);
+  }
+  return out;
+}
+
+/**
+ * Deduplicates FleetRollupCache rows so duplicate files or repeated isoDates can never double-count.
+ * When activeMonthFileIds is provided ({ [monthKey]: winningFileId }), rows belonging to superseded
+ * or removed files are purged automatically.
+ */
+function deduplicateRollupRows(rows, activeMonthFileIds) {
+  var list = Array.isArray(rows) ? rows : [];
+  var byDate = {};
+
+  for (var i = 0; i < list.length; i++) {
+    var row = list[i];
+    if (!row || !row.isoDate) continue;
+    if (activeMonthFileIds) {
+      var expectedFileId = activeMonthFileIds[row.monthKey];
+      if (!expectedFileId) continue;
+      if (row.fileId && row.fileId !== expectedFileId) continue;
+    }
+
+    var existing = byDate[row.isoDate];
+    if (!existing) {
+      byDate[row.isoDate] = row;
+      continue;
+    }
+
+    var dateMonth = String(row.isoDate).slice(0, 7);
+    var incMatchesMonth = row.monthKey === dateMonth;
+    var exMatchesMonth = existing.monthKey === dateMonth;
+    if (incMatchesMonth && !exMatchesMonth) {
+      byDate[row.isoDate] = row;
+    } else if (incMatchesMonth === exMatchesMonth) {
+      if (_parseIsoTimestampMs(row.modifiedTime) >= _parseIsoTimestampMs(existing.modifiedTime)) {
+        byDate[row.isoDate] = row;
+      }
+    }
+  }
+
+  var dates = Object.keys(byDate).sort();
+  var out = [];
+  for (var d = 0; d < dates.length; d++) {
+    out.push(byDate[dates[d]]);
+  }
+  return out;
+}
+
 /**
  * Pure helper computing which monthly files need re-parsing vs keeping cached rollup rows.
  */
 function planIncrementalRollupSync(discoveredMonths, existingRollupRows, forceFullRebuild, existingIndexByKey) {
+  var dedupedMonths = deduplicateIndexEntries(discoveredMonths);
   var byMonth = {};
   for (var i = 0; i < existingRollupRows.length; i++) {
     var r = existingRollupRows[i];
@@ -355,17 +464,26 @@ function planIncrementalRollupSync(discoveredMonths, existingRollupRows, forceFu
   var unchangedRows = [];
   var monthsToParse = [];
 
-  for (var m = 0; m < discoveredMonths.length; m++) {
-    var dm = discoveredMonths[m];
+  for (var m = 0; m < dedupedMonths.length; m++) {
+    var dm = dedupedMonths[m];
     var cachedRows = byMonth[dm.key] || [];
-    var isFresh = !forceFullRebuild &&
-      cachedRows.length > 0 &&
-      cachedRows[0].fileId === dm.fileId &&
-      cachedRows[0].modifiedTime === dm.modifiedTime;
+    var allCachedConsistent = cachedRows.length > 0;
+    if (allCachedConsistent) {
+      var seenDates = {};
+      for (var c = 0; c < cachedRows.length; c++) {
+        var cr = cachedRows[c];
+        if (cr.fileId !== dm.fileId || cr.modifiedTime !== dm.modifiedTime || seenDates[cr.isoDate]) {
+          allCachedConsistent = false;
+          break;
+        }
+        seenDates[cr.isoDate] = true;
+      }
+    }
+    var isFresh = !forceFullRebuild && allCachedConsistent;
 
     if (!isFresh && !forceFullRebuild && cachedRows.length === 0 && existingIndexByKey && existingIndexByKey[dm.key]) {
       var prevIdx = existingIndexByKey[dm.key];
-      if (prevIdx.fileId === dm.fileId && prevIdx.modifiedTime === dm.modifiedTime) {
+      if (!prevIdx._hadDuplicate && prevIdx.fileId === dm.fileId && prevIdx.modifiedTime === dm.modifiedTime) {
         isFresh = true;
       }
     }
@@ -390,11 +508,19 @@ function refreshPortalIndexAndCache(config, forceFullRebuild, options) {
   var existingIndex = readDriveIndex(ssAdmin);
   var existingWeeklyById = {};
   var existingMonthByKey = {};
+  var seenMonthKeyCounts = {};
   for (var i = 0; i < existingIndex.length; i++) {
     if (existingIndex[i].kind === "weekly_payroll") {
       existingWeeklyById[existingIndex[i].fileId] = existingIndex[i];
     } else if (existingIndex[i].kind === "daily_month") {
-      existingMonthByKey[existingIndex[i].key] = existingIndex[i];
+      var mk = existingIndex[i].key;
+      seenMonthKeyCounts[mk] = (seenMonthKeyCounts[mk] || 0) + 1;
+      if (!existingMonthByKey[mk] || _parseIsoTimestampMs(existingIndex[i].modifiedTime) > _parseIsoTimestampMs(existingMonthByKey[mk].modifiedTime)) {
+        existingMonthByKey[mk] = Object.assign({}, existingIndex[i]);
+      }
+      if (seenMonthKeyCounts[mk] > 1) {
+        existingMonthByKey[mk]._hadDuplicate = true;
+      }
     }
   }
 
@@ -419,13 +545,24 @@ function refreshPortalIndexAndCache(config, forceFullRebuild, options) {
       });
     discoveredMonths.sort(function (a, b) { return b.key.localeCompare(a.key); });
 
-    for (var fm = 0; fm < Math.min(2, discoveredMonths.length); fm++) {
+    // Refresh Drive modifiedTime for all candidates in the top 2 distinct month keys before deduplicating
+    var recentDistinctKeys = {};
+    var recentDistinctCount = 0;
+    for (var fm = 0; fm < discoveredMonths.length; fm++) {
+      var fmKey = discoveredMonths[fm].key;
+      if (!recentDistinctKeys[fmKey]) {
+        if (recentDistinctCount >= 2) break;
+        recentDistinctKeys[fmKey] = true;
+        recentDistinctCount++;
+      }
       try {
         discoveredMonths[fm].modifiedTime = DriveApp.getFileById(discoveredMonths[fm].fileId).getLastUpdated().toISOString();
       } catch (e) {
         // Keep indexed timestamp if Drive check fails cleanly
       }
     }
+    discoveredMonths = deduplicateIndexEntries(discoveredMonths, warnings);
+    discoveredMonths.sort(function (a, b) { return b.key.localeCompare(a.key); });
 
     discoveredWeeks = existingIndex
       .filter(function (e) { return e.kind === "weekly_payroll"; })
@@ -441,6 +578,7 @@ function refreshPortalIndexAndCache(config, forceFullRebuild, options) {
           _changed: false
         };
       });
+    discoveredWeeks = deduplicateIndexEntries(discoveredWeeks, warnings);
     discoveredWeeks.sort(function (a, b) {
       var da = a.periodEnd || a.modifiedTime;
       var db = b.periodEnd || b.modifiedTime;
@@ -461,7 +599,11 @@ function refreshPortalIndexAndCache(config, forceFullRebuild, options) {
   } else {
     if (config.dailyBalanceBaseFolderId) {
       try {
-        discoveredMonths = _scanDailyBalanceMonthsFromDrive(config.dailyBalanceBaseFolderId);
+        discoveredMonths = deduplicateIndexEntries(
+          _scanDailyBalanceMonthsFromDrive(config.dailyBalanceBaseFolderId),
+          warnings
+        );
+        discoveredMonths.sort(function (a, b) { return b.key.localeCompare(a.key); });
       } catch (e) {
         warnings.push("DailyBalanceFolder inaccessible: " + e.message);
       }
@@ -472,7 +614,15 @@ function refreshPortalIndexAndCache(config, forceFullRebuild, options) {
 
     if (config.weeklyReportsFolderId) {
       try {
-        discoveredWeeks = _scanWeeklyReportsFromDrive(config.weeklyReportsFolderId, existingWeeklyById, excludedWeeklyIds);
+        discoveredWeeks = deduplicateIndexEntries(
+          _scanWeeklyReportsFromDrive(config.weeklyReportsFolderId, existingWeeklyById, excludedWeeklyIds),
+          warnings
+        );
+        discoveredWeeks.sort(function (a, b) {
+          var da = a.periodEnd || a.modifiedTime;
+          var db = b.periodEnd || b.modifiedTime;
+          return db.localeCompare(da);
+        });
       } catch (e) {
         warnings.push("WeeklyReportsFolder inaccessible: " + e.message);
       }
@@ -527,14 +677,17 @@ function refreshPortalIndexAndCache(config, forceFullRebuild, options) {
     }
   }
 
-  var allRollupRows = syncPlan.unchangedRows.concat(newlyParsedRows);
-  allRollupRows.sort(function (a, b) { return a.isoDate.localeCompare(b.isoDate); });
+  var activeMonthFileIds = {};
+  for (var am = 0; am < discoveredMonths.length; am++) {
+    activeMonthFileIds[discoveredMonths[am].key] = discoveredMonths[am].fileId;
+  }
+  var allRollupRows = deduplicateRollupRows(syncPlan.unchangedRows.concat(newlyParsedRows), activeMonthFileIds);
 
   var nowIso = new Date().toISOString();
-  var changedMonthKeys = syncPlan.monthsToParse.map(function (dm) { return dm.key; });
-  var allMonthKeys = discoveredMonths.map(function (dm) { return dm.key; });
-  var changedWeekKeys = discoveredWeeks.filter(function (w) { return Boolean(w._changed); }).map(function (w) { return w.key; });
-  var allWeekKeys = discoveredWeeks.map(function (w) { return w.key; });
+  var changedMonthKeys = syncPlan.monthsToParse.map(function (dm) { return dm.key; }).filter(function (k, idx, arr) { return arr.indexOf(k) === idx; });
+  var allMonthKeys = discoveredMonths.map(function (dm) { return dm.key; }).filter(function (k, idx, arr) { return arr.indexOf(k) === idx; });
+  var changedWeekKeys = discoveredWeeks.filter(function (w) { return Boolean(w._changed); }).map(function (w) { return w.key; }).filter(function (k, idx, arr) { return arr.indexOf(k) === idx; });
+  var allWeekKeys = discoveredWeeks.map(function (w) { return w.key; }).filter(function (k, idx, arr) { return arr.indexOf(k) === idx; });
 
   var allDiscovered = discoveredMonths.concat(discoveredWeeks);
   var writeIndexNeeded = Boolean(forceFullRebuild) ||
@@ -646,6 +799,8 @@ if (typeof module !== "undefined" && module.exports) {
     cacheGetChunked: cacheGetChunked,
     readDriveIndex: readDriveIndex,
     readFleetRollupCacheRows: readFleetRollupCacheRows,
+    deduplicateIndexEntries: deduplicateIndexEntries,
+    deduplicateRollupRows: deduplicateRollupRows,
     planIncrementalRollupSync: planIncrementalRollupSync,
     refreshPortalIndexAndCache: refreshPortalIndexAndCache
   };

@@ -16,6 +16,7 @@ import {
   formatIsoWithWeekday,
   formatNumber
 } from "../utils/format";
+import { toUserFriendlyError } from "../utils/errorMessages";
 
 interface DailyGroup {
   isoDate: string;
@@ -63,7 +64,7 @@ export function DailyBalancesPage({ refreshKey }: { refreshKey: number }) {
           setData(res.data);
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load daily balances.");
+        setError(toUserFriendlyError(err, "load"));
       } finally {
         setLoading(false);
       }
@@ -242,7 +243,7 @@ export function DailyBalancesPage({ refreshKey }: { refreshKey: number }) {
 
       {error && (
         <div className="px-6 py-3 border-b border-[var(--border-subtle)]">
-          <ErrorBanner message={error} onRetry={() => load(selectedMonth || undefined)} />
+          <ErrorBanner message={error} onRetry={() => load(selectedMonth || undefined)} onDismiss={() => setError(null)} />
         </div>
       )}
 

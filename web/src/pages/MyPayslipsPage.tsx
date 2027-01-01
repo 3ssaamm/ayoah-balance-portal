@@ -10,6 +10,7 @@ import { PageSkeleton } from "../components/ui/Skeleton";
 import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { extractWeekSortDate, formatCurrency, formatIsoShort, formatPercent, formatWeekDisplayLabel } from "../utils/format";
+import { toUserFriendlyError } from "../utils/errorMessages";
 
 /**
  * Scoped Read-Only Driver Portal (`/my-payslips`).
@@ -41,7 +42,7 @@ export function MyPayslipsPage({ refreshKey }: { refreshKey: number }) {
           setData(res.data);
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load your payslips.");
+        setError(toUserFriendlyError(err, "load"));
       } finally {
         setLoading(false);
       }
@@ -134,7 +135,7 @@ export function MyPayslipsPage({ refreshKey }: { refreshKey: number }) {
 
       {error && (
         <div className="px-6 py-3 border-b border-[var(--border-subtle)] no-print">
-          <ErrorBanner message={error} onRetry={() => load(selectedWeek)} />
+          <ErrorBanner message={error} onRetry={() => load(selectedWeek)} onDismiss={() => setError(null)} />
         </div>
       )}
 

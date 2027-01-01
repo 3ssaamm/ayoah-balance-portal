@@ -7,6 +7,7 @@ import { callPortalApi } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { AyoahLogo } from "../components/brand/AyoahLogo";
 import { StatusBadge } from "../components/ui/StatusBadge";
+import { toUserFriendlyError } from "../utils/errorMessages";
 
 interface AcceptInvitePageProps {
   supabaseAccessToken: string | null;
@@ -53,7 +54,7 @@ export function AcceptInvitePage({ supabaseAccessToken, mode = "invite", onConsu
         }
       } catch (err) {
         if (active) {
-          setVerifyError(err instanceof Error ? err.message : "This invitation link is invalid or expired.");
+          setVerifyError(toUserFriendlyError(err, "invite"));
         }
       } finally {
         if (active) setVerifying(false);
@@ -89,7 +90,7 @@ export function AcceptInvitePage({ supabaseAccessToken, mode = "invite", onConsu
         navigate(res.data.user.role === "driver" ? "/my-payslips" : "/", { replace: true });
       }
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "Failed to activate your account.");
+      setSubmitError(toUserFriendlyError(err, "invite"));
     } finally {
       setSubmitting(false);
     }
