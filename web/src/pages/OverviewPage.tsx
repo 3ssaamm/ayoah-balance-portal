@@ -556,7 +556,8 @@ export function OverviewPage({ refreshKey }: { refreshKey: number }) {
                   <Table.Th ta="right">Gross Fare</Table.Th>
                   <Table.Th ta="right">Trips</Table.Th>
                   <Table.Th ta="right">Hours</Table.Th>
-                  <Table.Th ta="right">Avg $/Hr</Table.Th>
+                  <Table.Th ta="right">Gross $/Hr</Table.Th>
+                  <Table.Th ta="right">Bal $/Hr</Table.Th>
                   <Table.Th ta="right" className="pr-4 sm:pr-5">Driver Balance</Table.Th>
                 </Table.Tr>
               </Table.Thead>
@@ -584,6 +585,9 @@ export function OverviewPage({ refreshKey }: { refreshKey: number }) {
                     </Table.Td>
                     <Table.Td ta="right" className="num text-[var(--ink-muted)]">
                       {formatCurrency(d.avgPerHour)}/h
+                    </Table.Td>
+                    <Table.Td ta="right" className="num text-[var(--ink-secondary)]">
+                      {formatCurrency(d.balancePerHour ?? (d.hours > 0 ? d.balance / d.hours : 0))}/h
                     </Table.Td>
                     <Table.Td ta="right" className="num font-medium text-emerald-600 dark:text-emerald-400 pr-4 sm:pr-5">
                       {formatCurrency(d.balance)}

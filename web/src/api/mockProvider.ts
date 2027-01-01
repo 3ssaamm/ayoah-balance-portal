@@ -564,6 +564,7 @@ function buildFleetOverviewResponse(
       trips: 0,
       hours: 0,
       avgPerHour: 0,
+      balancePerHour: 0,
       daysWorked: 0
     };
     d.grossFare = round2(d.grossFare + r.grossFare);
@@ -573,6 +574,7 @@ function buildFleetOverviewResponse(
     d.hours = round2(d.hours + r.hours);
     d.daysWorked += 1;
     d.avgPerHour = d.hours > 0 ? round2(d.grossFare / d.hours) : 0;
+    d.balancePerHour = d.hours > 0 ? round2(d.balance / d.hours) : 0;
     byDriver.set(r.driver, d);
   }
   const topDrivers = Array.from(byDriver.values()).sort((a, b) => b.grossFare - a.grossFare);

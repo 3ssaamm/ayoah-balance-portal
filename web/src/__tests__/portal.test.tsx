@@ -136,6 +136,8 @@ describe("App — Demo Login & Ops Role Navigation", () => {
     // Overview has period selector + Top Drivers leaderboard
     expect(screen.getByRole("button", { name: /^This Month$/i })).toBeInTheDocument();
     expect(screen.getByText(/Top Drivers —/i)).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /Gross \$\/Hr/i })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /Bal \$\/Hr/i })).toBeInTheDocument();
 
     // Clicking a driver name in Top Drivers opens the 360° Driver Profile Drawer
     fireEvent.click(screen.getByRole("button", { name: /Sofia Morales/i }));

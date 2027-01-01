@@ -549,6 +549,7 @@ export function computeOverviewForPeriod(
       trips: 0,
       hours: 0,
       avgPerHour: 0,
+      balancePerHour: 0,
       daysWorked: 0
     };
     prevDrv.grossFare = roundToTwo(prevDrv.grossFare + r.grossFare);
@@ -558,6 +559,7 @@ export function computeOverviewForPeriod(
     prevDrv.hours = roundToTwo(prevDrv.hours + r.hours);
     prevDrv.daysWorked += 1;
     prevDrv.avgPerHour = prevDrv.hours > 0 ? roundToTwo(prevDrv.grossFare / prevDrv.hours) : 0;
+    prevDrv.balancePerHour = prevDrv.hours > 0 ? roundToTwo(prevDrv.balance / prevDrv.hours) : 0;
     byDriver.set(key, prevDrv);
   }
   const topDrivers = Array.from(byDriver.values())

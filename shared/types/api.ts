@@ -141,6 +141,7 @@ export interface TopDriverRow {
   trips: number;
   hours: number;
   avgPerHour: number;
+  balancePerHour?: number;
   daysWorked: number;
 }
 

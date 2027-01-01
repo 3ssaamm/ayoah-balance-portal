@@ -1072,6 +1072,7 @@ describe("Cloudflare Worker Proxy", () => {
     expect(ov.topDrivers?.find((d) => d.driverName === "Sam K Rivera")).toBeUndefined();
     expect(alex).toMatchObject({ grossFare: 500, trips: 25, hours: 18, daysWorked: 2 });
     expect(alex?.avgPerHour).toBeCloseTo(27.78, 2);
+    expect(alex?.balancePerHour).toBeCloseTo(22.22, 2);
     expect(sam).toMatchObject({ grossFare: 340, trips: 16, hours: 13, daysWorked: 3 });
   });
 });
