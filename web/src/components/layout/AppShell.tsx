@@ -19,7 +19,7 @@ import {
   Sun
 } from "lucide-react";
 import type { PortalRole } from "@shared/types/api";
-import ayoahMark from "../../assets/brand/ayoah-mark.png";
+import ayoahMark from "../../assets/brand/ayoah-mark-64.png";
 import { PORTAL_ENV } from "../../config/env";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme, type ThemePreference } from "../../context/ThemeContext";
@@ -155,9 +155,17 @@ export function AppShell({
                   e.stopPropagation();
                   toggleCollapsed();
                 }}
-                className="h-9 w-9 rounded-lg bg-[#2C333B] dark:bg-transparent flex items-center justify-center hover:bg-[var(--surface-hover)] transition-colors"
+                className="h-9 w-9 rounded-lg bg-[#2C333B] dark:bg-[var(--surface-card)] border border-[var(--border-subtle)] flex items-center justify-center hover:bg-[var(--surface-hover)] hover:border-[var(--border-accent)] transition-colors"
               >
-                <img src={ayoahMark} alt="AYOAH" className="h-6 w-6 object-contain" />
+                <img
+                  src={ayoahMark}
+                  alt="AYOAH"
+                  width={24}
+                  height={24}
+                  decoding="sync"
+                  loading="eager"
+                  className="h-6 w-6 object-contain shrink-0"
+                />
               </button>
             </Tooltip>
           ) : (

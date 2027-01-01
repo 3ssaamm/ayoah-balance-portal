@@ -226,4 +226,22 @@ describe("App — Demo Login & Ops Role Navigation", () => {
     });
     expect(screen.getByRole("button", { name: /Custom date range/i })).toHaveTextContent(/Dec 1 – Dec 5/i);
   });
+
+  it("renders the AYOAH A mark inside the collapsed sidebar expand button", async () => {
+    render(<App />);
+    fireEvent.change(screen.getByLabelText(/Work Email/i), { target: { value: "owner@ayoah-sandbox.local" } });
+    fireEvent.change(screen.getByLabelText(/Password/i), { target: { value: "pass123" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Sign In$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Fleet Executive Overview/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Minimize sidebar/i }));
+    const expandBtn = await screen.findByRole("button", { name: /Expand sidebar/i });
+    const logoImg = expandBtn.querySelector("img");
+    expect(logoImg).not.toBeNull();
+    expect(logoImg?.getAttribute("alt")).toBe("AYOAH");
+    expect(logoImg?.getAttribute("src")).toBeTruthy();
+  });
 });
