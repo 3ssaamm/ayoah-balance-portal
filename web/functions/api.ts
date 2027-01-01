@@ -31,7 +31,9 @@ export async function onRequest(context: PagesFunctionContext): Promise<Response
     SUPABASE_URL: context.env.SUPABASE_URL ? String(context.env.SUPABASE_URL) : undefined,
     SUPABASE_PUBLISHABLE_KEY: context.env.SUPABASE_PUBLISHABLE_KEY ? String(context.env.SUPABASE_PUBLISHABLE_KEY) : undefined,
     SUPABASE_SYNC_URL: context.env.SUPABASE_SYNC_URL ? String(context.env.SUPABASE_SYNC_URL) : undefined,
-    SUPABASE_SYNC_SECRET: context.env.SUPABASE_SYNC_SECRET ? String(context.env.SUPABASE_SYNC_SECRET) : undefined
+    SUPABASE_SYNC_SECRET: context.env.SUPABASE_SYNC_SECRET ? String(context.env.SUPABASE_SYNC_SECRET) : undefined,
+    DISPATCH_SYNC_EXEC_URL: context.env.DISPATCH_SYNC_EXEC_URL ? String(context.env.DISPATCH_SYNC_EXEC_URL) : undefined,
+    DISPATCH_SYNC_SECRET: context.env.DISPATCH_SYNC_SECRET ? String(context.env.DISPATCH_SYNC_SECRET) : undefined
   };
 
   return handleWorkerRequest(context.request, effectiveEnv);
