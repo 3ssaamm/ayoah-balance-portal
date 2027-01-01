@@ -5,6 +5,7 @@ import {
   type WorkerEnv
 } from "../src/index";
 import {
+  buildDriverAliasResolver,
   buildLiveEstimateWeeks,
   computeOverviewForPeriod,
   sanitizeGatewayError,
@@ -980,5 +981,97 @@ describe("Cloudflare Worker Proxy", () => {
     expect(singleRes.kpis.totalCredit).toBe(200);
     expect(singleRes.kpis.creditDeltaPct).toBe(100);
     expect(singleRes.topDrivers).toHaveLength(1);
+  });
+
+  it("buildDriverAliasResolver and computeOverviewForPeriod merge unique first names and middle-initial variants safely", () => {
+    const mayDoc: DailyBalanceMonthResponse = {
+      month: {
+        monthKey: "2026-05",
+        label: "May 2026",
+        year: 2026,
+        month: 5,
+        fileName: "May",
+        modifiedTime: "2026-06-01T00:00:00Z"
+      },
+      availableMonths: [],
+      drivers: ["Alex", "Chris", "Aron"],
+      rows: [
+        { isoDate: "2026-05-01", rawDateLabel: "Fri, 01", driver: "Alex", grossFare: 200, hours: 8, driverAvgPerHour: 25, cph: 25, trips: 10, cash: 20, tolls: 0, creditDebit: 0, balance: 160, anomalies: [] },
+        { isoDate: "2026-05-02", rawDateLabel: "Sat, 02", driver: "Chris", grossFare: 150, hours: 5, driverAvgPerHour: 30, cph: 30, trips: 5, cash: 10, tolls: 0, creditDebit: 0, balance: 120, anomalies: [] },
+        { isoDate: "2026-05-03", rawDateLabel: "Sun, 03", driver: "Aron", grossFare: 100, hours: 4, driverAvgPerHour: 25, cph: 25, trips: 4, cash: 0, tolls: 0, creditDebit: 0, balance: 85, anomalies: [] }
+      ],
+      driverSummaries: [],
+      totals: { grossFare: 450, hours: 17, trips: 19, cash: 30, tolls: 0, creditDebit: 0, balance: 365, fleetCommission: 55, anomalyCount: 0 }
+    };
+
+    const augDoc: DailyBalanceMonthResponse = {
+      month: {
+        monthKey: "2026-08",
+        label: "August 2026",
+        year: 2026,
+        month: 8,
+        fileName: "Aug",
+        modifiedTime: "2026-09-01T00:00:00Z"
+      },
+      availableMonths: [],
+      drivers: ["Alex Mercer", "Sam Rivera", "Sam K Rivera", "Chris Patel", "Chris Gomez", "Aaron Lee"],
+      rows: [
+        { isoDate: "2026-08-01", rawDateLabel: "Sat, 01", driver: "Alex Mercer", grossFare: 300, hours: 10, driverAvgPerHour: 30, cph: 30, trips: 15, cash: 30, tolls: 0, creditDebit: 0, balance: 240, anomalies: [] },
+        { isoDate: "2026-08-02", rawDateLabel: "Sun, 02", driver: "Sam Rivera", grossFare: 120, hours: 4, driverAvgPerHour: 30, cph: 30, trips: 6, cash: 0, tolls: 0, creditDebit: 0, balance: 100, anomalies: [] },
+        { isoDate: "2026-08-03", rawDateLabel: "Mon, 03", driver: "Sam Rivera", grossFare: 120, hours: 4, driverAvgPerHour: 30, cph: 30, trips: 6, cash: 0, tolls: 0, creditDebit: 0, balance: 100, anomalies: [] },
+        { isoDate: "2026-08-04", rawDateLabel: "Tue, 04", driver: "Sam K Rivera", grossFare: 100, hours: 5, driverAvgPerHour: 20, cph: 20, trips: 4, cash: 10, tolls: 0, creditDebit: 0, balance: 80, anomalies: [] },
+        { isoDate: "2026-08-05", rawDateLabel: "Wed, 05", driver: "Chris Patel", grossFare: 100, hours: 4, driverAvgPerHour: 25, cph: 25, trips: 4, cash: 0, tolls: 0, creditDebit: 0, balance: 85, anomalies: [] },
+        { isoDate: "2026-08-06", rawDateLabel: "Thu, 06", driver: "Chris Gomez", grossFare: 100, hours: 4, driverAvgPerHour: 25, cph: 25, trips: 4, cash: 0, tolls: 0, creditDebit: 0, balance: 85, anomalies: [] },
+        { isoDate: "2026-08-07", rawDateLabel: "Fri, 07", driver: "Aaron Lee", grossFare: 100, hours: 4, driverAvgPerHour: 25, cph: 25, trips: 4, cash: 0, tolls: 0, creditDebit: 0, balance: 85, anomalies: [] }
+      ],
+      driverSummaries: [],
+      totals: { grossFare: 940, hours: 35, trips: 43, cash: 40, tolls: 0, creditDebit: 0, balance: 775, fleetCommission: 125, anomalyCount: 0 }
+    };
+
+    const resolver = buildDriverAliasResolver([mayDoc, augDoc]);
+    expect(resolver.canonicalize("Alex")).toBe("Alex Mercer");
+    expect(resolver.canonicalize("Alex Mercer")).toBe("Alex Mercer");
+    expect(resolver.canonicalize("Sam K Rivera")).toBe("Sam Rivera");
+    expect(resolver.canonicalize("Chris")).toBe("Chris");
+    expect(resolver.canonicalize("Aron")).toBe("Aron");
+    expect(resolver.getAliasesLower("Alex Mercer")).toEqual(new Set(["alex mercer", "alex"]));
+    expect(resolver.getAliasesLower("Sam Rivera")).toEqual(new Set(["sam rivera", "sam k rivera"]));
+
+    const baseSnapshot: FleetOverviewResponse = {
+      kpis: {
+        totalCredit: 0,
+        cashCollected: 0,
+        driversTotalBalance: 0,
+        fleetCommission: 0,
+        totalTrips: 0,
+        totalHours: 0,
+        activeLoansOutstanding: 0,
+        activeLoansCount: 0,
+        creditDeltaPct: null,
+        commissionDeltaPct: null,
+        tripsDeltaPct: null
+      },
+      dailySeries: [],
+      monthlySeries: [],
+      yearlySeries: [],
+      activeWeekSnapshot: null,
+      freshness: {
+        lastIndexedAt: "2027-01-01T00:00:00Z",
+        activeMonthUpdatedAt: "2027-01-01T00:00:00Z",
+        monthsIndexed: 2,
+        weeksIndexed: 1,
+        latestDailyDate: "2026-08-07",
+        source: "incremental_daily_balance"
+      }
+    };
+
+    const ov = computeOverviewForPeriod(baseSnapshot, [mayDoc, augDoc], "all_time");
+    const alex = ov.topDrivers?.find((d) => d.driverName === "Alex Mercer");
+    const sam = ov.topDrivers?.find((d) => d.driverName === "Sam Rivera");
+    expect(ov.topDrivers?.find((d) => d.driverName === "Alex")).toBeUndefined();
+    expect(ov.topDrivers?.find((d) => d.driverName === "Sam K Rivera")).toBeUndefined();
+    expect(alex).toMatchObject({ grossFare: 500, trips: 25, hours: 18, daysWorked: 2 });
+    expect(alex?.avgPerHour).toBeCloseTo(27.78, 2);
+    expect(sam).toMatchObject({ grossFare: 340, trips: 16, hours: 13, daysWorked: 3 });
   });
 });

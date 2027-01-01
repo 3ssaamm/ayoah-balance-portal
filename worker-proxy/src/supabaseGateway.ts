@@ -128,6 +128,175 @@ function formatMonthShortLabel(monthKey: string, year: number, monthOneBased: nu
   return short ? `${short} ${year}` : monthKey;
 }
 
+function normalizeDriverSpaces(raw: string): string {
+  return String(raw || "").trim().replace(/\s+/g, " ");
+}
+
+function countMiddleInitials(tokens: string[]): number {
+  let count = 0;
+  for (let i = 1; i < tokens.length - 1; i++) {
+    if (tokens[i].replace(/\./g, "").length === 1) count++;
+  }
+  return count;
+}
+
+function driverCoreKey(nameLower: string): string {
+  const tokens = nameLower.split(" ").filter(Boolean);
+  if (tokens.length <= 2) return nameLower;
+  const kept = tokens.filter((tok, idx) => idx === 0 || idx === tokens.length - 1 || tok.replace(/\./g, "").length > 1);
+  return kept.join(" ");
+}
+
+export interface DriverAliasResolver {
+  canonicalize: (rawName: string) => string;
+  getAliasesLower: (name: string) => Set<string>;
+  getAliasStrings: (name: string) => string[];
+}
+
+/**
+ * Pure data-driven resolver that merges split historical driver names across sheets:
+ * 1) Multi-word names differing only by a middle initial (e.g., "Sam K Rivera" -> "Sam Rivera").
+ * 2) Single-word first names that map unambiguously to exactly one multi-word full name.
+ * Leaves ambiguous shared first names unmerged to prevent false positives.
+ */
+export function buildDriverAliasResolver(monthlyDocs: DailyBalanceMonthResponse[]): DriverAliasResolver {
+  const statsByLower = new Map<string, { count: number; casingCounts: Map<string, number> }>();
+
+  const recordName = (raw: string, isRow: boolean) => {
+    const clean = normalizeDriverSpaces(raw);
+    if (!clean) return;
+    const lower = clean.toLowerCase();
+    let entry = statsByLower.get(lower);
+    if (!entry) {
+      entry = { count: 0, casingCounts: new Map<string, number>() };
+      statsByLower.set(lower, entry);
+    }
+    if (isRow) entry.count += 1;
+    entry.casingCounts.set(clean, (entry.casingCounts.get(clean) || 0) + (isRow ? 1 : 0));
+  };
+
+  for (const doc of monthlyDocs || []) {
+    for (const d of doc?.drivers || []) {
+      recordName(d, false);
+    }
+    for (const r of doc?.rows || []) {
+      recordName(r.driver, true);
+    }
+  }
+
+  const preferredDisplayForLower = (lower: string): string => {
+    const entry = statsByLower.get(lower);
+    if (!entry) return lower;
+    let best = lower;
+    let bestCount = -1;
+    for (const [variant, cnt] of entry.casingCounts.entries()) {
+      if (cnt > bestCount) {
+        best = variant;
+        bestCount = cnt;
+      }
+    }
+    return best;
+  };
+
+  // Step 1: Group multi-word names by coreKey (ignoring 1-char middle initials)
+  const multiGroups = new Map<string, string[]>();
+  const singleLowers: string[] = [];
+
+  for (const lower of statsByLower.keys()) {
+    const tokens = lower.split(" ").filter(Boolean);
+    if (tokens.length >= 2) {
+      const core = driverCoreKey(lower);
+      const list = multiGroups.get(core) || [];
+      list.push(lower);
+      multiGroups.set(core, list);
+    } else if (tokens.length === 1) {
+      singleLowers.push(lower);
+    }
+  }
+
+  const canonicalByLower = new Map<string, string>();
+  const canonicalMultiByFirstToken = new Map<string, Set<string>>();
+
+  for (const variants of multiGroups.values()) {
+    variants.sort((a, b) => {
+      const ca = statsByLower.get(a)?.count || 0;
+      const cb = statsByLower.get(b)?.count || 0;
+      if (cb !== ca) return cb - ca;
+      const ma = countMiddleInitials(a.split(" "));
+      const mb = countMiddleInitials(b.split(" "));
+      if (ma !== mb) return ma - mb;
+      return a.length - b.length;
+    });
+    const canonicalName = preferredDisplayForLower(variants[0]);
+    const firstToken = variants[0].split(" ")[0];
+    const bucket = canonicalMultiByFirstToken.get(firstToken) || new Set<string>();
+    bucket.add(canonicalName);
+    canonicalMultiByFirstToken.set(firstToken, bucket);
+
+    for (const v of variants) {
+      canonicalByLower.set(v, canonicalName);
+    }
+  }
+
+  // Step 2: Map single-word first names only when they uniquely match one canonical full name
+  for (const singleLower of singleLowers) {
+    const matches = canonicalMultiByFirstToken.get(singleLower);
+    if (matches && matches.size === 1) {
+      const [onlyMatch] = matches;
+      canonicalByLower.set(singleLower, onlyMatch);
+    } else {
+      canonicalByLower.set(singleLower, preferredDisplayForLower(singleLower));
+    }
+  }
+
+  // Build reverse lookup maps for Driver 360 profile & payslip queries
+  const aliasesByCanonicalLower = new Map<string, Set<string>>();
+  const aliasStringsByCanonicalLower = new Map<string, Set<string>>();
+
+  for (const [lower, canonical] of canonicalByLower.entries()) {
+    const canonLower = canonical.toLowerCase();
+    const lowerSet = aliasesByCanonicalLower.get(canonLower) || new Set<string>();
+    lowerSet.add(canonLower);
+    lowerSet.add(lower);
+    aliasesByCanonicalLower.set(canonLower, lowerSet);
+
+    const strSet = aliasStringsByCanonicalLower.get(canonLower) || new Set<string>();
+    strSet.add(canonical);
+    strSet.add(preferredDisplayForLower(lower));
+    const entry = statsByLower.get(lower);
+    if (entry) {
+      for (const variant of entry.casingCounts.keys()) {
+        strSet.add(variant);
+      }
+    }
+    aliasStringsByCanonicalLower.set(canonLower, strSet);
+  }
+
+  const canonicalize = (rawName: string): string => {
+    const clean = normalizeDriverSpaces(rawName);
+    if (!clean) return "";
+    return canonicalByLower.get(clean.toLowerCase()) || clean;
+  };
+
+  const getAliasesLower = (name: string): Set<string> => {
+    const canon = canonicalize(name);
+    const canonLower = canon.toLowerCase();
+    const existing = aliasesByCanonicalLower.get(canonLower);
+    if (existing) return new Set(existing);
+    return canonLower ? new Set([canonLower]) : new Set();
+  };
+
+  const getAliasStrings = (name: string): string[] => {
+    const canon = canonicalize(name);
+    const canonLower = canon.toLowerCase();
+    const existing = aliasStringsByCanonicalLower.get(canonLower);
+    if (existing) return Array.from(existing);
+    return canon ? [canon] : [];
+  };
+
+  return { canonicalize, getAliasesLower, getAliasStrings };
+}
+
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function isoDiffDays(startIso: string, endIso: string): number {
@@ -367,9 +536,11 @@ export function computeOverviewForPeriod(
   const cur = sumRows(targetRows);
   const prev = sumRows(compareRows);
 
+  const driverResolver = buildDriverAliasResolver(sortedMonths);
   const byDriver = new Map<string, TopDriverRow>();
   for (const r of targetRows) {
-    const key = r.driver.trim();
+    const key = driverResolver.canonicalize(r.driver);
+    if (!key) continue;
     const prevDrv = byDriver.get(key) || {
       driverName: key,
       grossFare: 0,
@@ -2255,7 +2426,7 @@ export async function handleSupabaseAction(
     const canSeeWeeks = ["owner", "admin", "ops"].includes(user.role);
     const [monthsRes, weeksRes, ledgersRes] = await Promise.all([
       fetchImpl(
-        `${base}/rest/v1/portal_daily_months?select=month_key,label,payload&order=year.desc,month.desc&limit=18`,
+        `${base}/rest/v1/portal_daily_months?select=month_key,label,payload&order=year.desc,month.desc&limit=120`,
         { method: "GET", headers: supabaseHeaders(env, bearerToken) }
       ),
       canSeeWeeks
@@ -2275,11 +2446,18 @@ export async function handleSupabaseAction(
     const monthRows = monthsRes.ok
       ? ((await monthsRes.json()) as Array<{ month_key: string; label: string; payload: DailyBalanceMonthResponse }>)
       : [];
+    const monthlyDocs: DailyBalanceMonthResponse[] = monthRows.map((mr) => mr.payload);
+    const driverResolver = buildDriverAliasResolver(monthlyDocs);
     const driverSet = new Set<string>();
-    const monthlyDocs: DailyBalanceMonthResponse[] = [];
-    for (const mr of monthRows) {
-      monthlyDocs.push(mr.payload);
-      for (const d of mr.payload.drivers || []) driverSet.add(d);
+    for (const doc of monthlyDocs) {
+      for (const d of doc?.drivers || []) {
+        const canon = driverResolver.canonicalize(d);
+        if (canon) driverSet.add(canon);
+      }
+      for (const r of doc?.rows || []) {
+        const canon = driverResolver.canonicalize(r.driver);
+        if (canon) driverSet.add(canon);
+      }
     }
 
     let weeks: WeeklyPayrollMeta[] = [];
@@ -2330,23 +2508,16 @@ export async function handleSupabaseAction(
         corsHeaders
       );
     }
-    const targetNorm = driverName.toLowerCase();
     const canSeeFinance = ["owner", "admin", "ops"].includes(user.role);
 
-    const [monthsRes, ledgersRes, slipsRes] = await Promise.all([
+    const [monthsRes, ledgersRes] = await Promise.all([
       fetchImpl(
-        `${base}/rest/v1/portal_daily_months?select=month_key,label,year,month,payload&order=year.desc,month.desc&limit=12`,
+        `${base}/rest/v1/portal_daily_months?select=month_key,label,year,month,payload&order=year.desc,month.desc&limit=120`,
         { method: "GET", headers: supabaseHeaders(env, bearerToken) }
       ),
       canSeeFinance
         ? fetchImpl(
             `${base}/rest/v1/portal_snapshots?snapshot_key=eq.ledgers&select=payload&limit=1`,
-            { method: "GET", headers: supabaseHeaders(env, bearerToken) }
-          )
-        : Promise.resolve(null),
-      canSeeFinance
-        ? fetchImpl(
-            `${base}/rest/v1/portal_driver_payslips?driver_name=ilike.${encodeURIComponent(driverName)}&select=payload&order=pay_period_end.desc.nullslast&limit=10`,
             { method: "GET", headers: supabaseHeaders(env, bearerToken) }
           )
         : Promise.resolve(null)
@@ -2355,6 +2526,25 @@ export async function handleSupabaseAction(
     const monthRows = monthsRes.ok
       ? ((await monthsRes.json()) as Array<{ month_key: string; label: string; payload: DailyBalanceMonthResponse }>)
       : [];
+    const driverResolver = buildDriverAliasResolver(monthRows.map((m) => m.payload));
+    const canonicalName = driverResolver.canonicalize(driverName);
+    const aliasSet = driverResolver.getAliasesLower(canonicalName);
+    const aliasStrings = driverResolver.getAliasStrings(canonicalName);
+
+    let slipsRes: Response | null = null;
+    if (canSeeFinance) {
+      const escapedAliases = aliasStrings
+        .map((s) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"'))
+        .filter(Boolean);
+      const slipsQuery =
+        escapedAliases.length > 1
+          ? `driver_name=in.(${encodeURIComponent(escapedAliases.map((s) => `"${s}"`).join(","))})&select=payload&order=pay_period_end.desc.nullslast&limit=20`
+          : `driver_name=ilike.${encodeURIComponent(canonicalName)}&select=payload&order=pay_period_end.desc.nullslast&limit=20`;
+      slipsRes = await fetchImpl(`${base}/rest/v1/portal_driver_payslips?${slipsQuery}`, {
+        method: "GET",
+        headers: supabaseHeaders(env, bearerToken)
+      });
+    }
 
     const monthlyHistory: DriverProfileResponse["monthlyHistory"] = [];
     let totGross = 0;
@@ -2363,7 +2553,7 @@ export async function handleSupabaseAction(
     let totBalance = 0;
 
     for (const mr of monthRows) {
-      const mRows = (mr.payload.rows || []).filter((r) => r.driver.trim().toLowerCase() === targetNorm);
+      const mRows = (mr.payload.rows || []).filter((r) => aliasSet.has(normalizeDriverSpaces(r.driver).toLowerCase()));
       if (!mRows.length) continue;
       let g = 0;
       let h = 0;
@@ -2399,21 +2589,31 @@ export async function handleSupabaseAction(
 
     const ledgerRows = ledgersRes && ledgersRes.ok ? ((await ledgersRes.json()) as Array<{ payload: LoansAndPromosResponse }>) : [];
     const ledgers = ledgerRows[0]?.payload || null;
-    const promo = ledgers?.promos?.find((p) => p.driverName.trim().toLowerCase() === targetNorm) || null;
+    const promo = ledgers?.promos?.find((p) => aliasSet.has(normalizeDriverSpaces(p.driverName).toLowerCase())) || null;
     const loans = canSeeFinance
-      ? (ledgers?.loans || []).filter((l) => l.driverName.trim().toLowerCase() === targetNorm)
+      ? (ledgers?.loans || []).filter((l) => aliasSet.has(normalizeDriverSpaces(l.driverName).toLowerCase()))
       : [];
 
     const slipRows = slipsRes && slipsRes.ok ? ((await slipsRes.json()) as Array<{ payload: DriverPayslipDetail }>) : [];
-    const recentPayslips = slipRows.map((s) => ({
-      week: s.payload.week,
-      driverBalance: s.payload.summary.driverBalance,
-      grossFare: s.payload.summary.grossFare,
-      trips: s.payload.summary.trips
-    }));
+    const seenWeeks = new Set<string>();
+    const recentPayslips: DriverProfileResponse["recentPayslips"] = [];
+    for (const s of slipRows) {
+      const wkKey = s.payload?.week?.weekKey;
+      if (!wkKey || seenWeeks.has(wkKey)) continue;
+      seenWeeks.add(wkKey);
+      recentPayslips.push({
+        week: s.payload.week,
+        driverBalance: s.payload.summary.driverBalance,
+        grossFare: s.payload.summary.grossFare,
+        trips: s.payload.summary.trips
+      });
+    }
+    recentPayslips.sort((a, b) =>
+      String(b.week.payPeriodEnd || b.week.weekKey).localeCompare(String(a.week.payPeriodEnd || a.week.weekKey))
+    );
 
     const profile: DriverProfileResponse = {
-      driverName,
+      driverName: canonicalName,
       promo,
       loans,
       monthlyHistory: [...monthlyHistory].reverse(),
@@ -2425,7 +2625,7 @@ export async function handleSupabaseAction(
         avgPerHour: totHours > 0 ? roundToTwo(totGross / totHours) : 0,
         cph: totHours > 0 ? roundToTwo(totTrips / totHours) : 0
       },
-      recentPayslips
+      recentPayslips: recentPayslips.slice(0, 10)
     };
     return jsonReply(200, gatewayEnvelope(true, profile, undefined), corsHeaders);
   }
