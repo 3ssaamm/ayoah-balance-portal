@@ -11,6 +11,7 @@ import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { extractWeekSortDate, formatCurrency, formatIsoShort, formatPercent, formatWeekDisplayLabel } from "../utils/format";
 import { toUserFriendlyError } from "../utils/errorMessages";
+import { dedupeSelectOptions } from "../utils/selectOptions";
 
 /**
  * Scoped Read-Only Driver Portal (`/my-payslips`).
@@ -101,7 +102,9 @@ export function MyPayslipsPage({ refreshKey }: { refreshKey: number }) {
                 onChange={(val) => {
                   if (val) setSelectedWeek(val);
                 }}
-                data={sortedWeeks.map((w) => ({ value: w.weekKey, label: formatWeekDisplayLabel(w) }))}
+                data={dedupeSelectOptions(
+                  sortedWeeks.map((w) => ({ value: w.weekKey, label: formatWeekDisplayLabel(w) }))
+                )}
               />
               <ActionIcon
                 type="button"

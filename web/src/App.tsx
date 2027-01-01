@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { HashRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { MantineProvider } from "@mantine/core";
 import type { PortalRole } from "@shared/types/api";
 import { callPortalApi, invalidatePortalCache, registerSyncedAtHandler } from "./api/client";
@@ -17,6 +17,7 @@ import { DispatchPage } from "./pages/DispatchPage";
 import { MyPayslipsPage } from "./pages/MyPayslipsPage";
 import { SharedPayslipViewPage } from "./pages/SharedPayslipViewPage";
 import { AcceptInvitePage } from "./pages/AcceptInvitePage";
+import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { toUserFriendlyError } from "./utils/errorMessages";
 
 function extractSupabaseHashInviteToken(): { token: string; mode: "invite" | "recovery" } | null {
@@ -54,6 +55,7 @@ function AuthenticatedPortal({
 }) {
   const { isAuthenticated, token, user } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const [refreshKey, setRefreshKey] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
@@ -108,65 +110,70 @@ function AuthenticatedPortal({
       syncError={syncError}
       onDismissSyncError={() => setSyncError(null)}
     >
-      <Routes>
-        <Route
-          path="/"
-          element={isDriver ? <Navigate to="/my-payslips" replace /> : <OverviewPage refreshKey={refreshKey} />}
-        />
-        <Route
-          path="/daily-balances"
-          element={
-            <RoleGate allowed={["owner", "admin", "ops", "dispatcher"]}>
-              <DailyBalancesPage refreshKey={refreshKey} />
-            </RoleGate>
-          }
-        />
-        <Route
-          path="/payroll"
-          element={
-            <RoleGate allowed={["owner", "admin", "ops"]}>
-              <PayrollPage refreshKey={refreshKey} />
-            </RoleGate>
-          }
-        />
-        <Route
-          path="/ledgers"
-          element={<Navigate to="/payroll?tab=ledgers" replace />}
-        />
-        <Route
-          path="/dispatch"
-          element={
-            <RoleGate allowed={["owner", "admin", "ops", "dispatcher"]}>
-              <DispatchPage refreshKey={refreshKey} />
-            </RoleGate>
-          }
-        />
-        <Route
-          path="/dispatch-efficiency"
-          element={<Navigate to="/dispatch?tab=efficiency" replace />}
-        />
-        <Route
-          path="/dispatch-payroll"
-          element={<Navigate to="/dispatch?tab=payroll" replace />}
-        />
-        <Route
-          path="/my-payslips"
-          element={
-            <RoleGate allowed={["driver", "owner", "admin", "ops"]}>
-              <MyPayslipsPage refreshKey={refreshKey} />
-            </RoleGate>
-          }
-        />
-        <Route
-          path="/system"
-          element={
-            <RoleGate allowed={["owner", "admin"]}>
-              <SystemHealthPage onGlobalRefresh={() => setRefreshKey((k) => k + 1)} />
-            </RoleGate>
-          }
-        />
-        <Route path="*" element={<Navigate to={isDriver ? "/my-payslips" : "/"} replace />} />
-      </Routes>
+      <ErrorBoundary
+        resetKey={`${location.pathname}${location.search}`}
+        onGoHome={() => navigate(isDriver ? "/my-payslips" : "/")}
+      >
+        <Routes>
+          <Route
+            path="/"
+            element={isDriver ? <Navigate to="/my-payslips" replace /> : <OverviewPage refreshKey={refreshKey} />}
+          />
+          <Route
+            path="/daily-balances"
+            element={
+              <RoleGate allowed={["owner", "admin", "ops", "dispatcher"]}>
+                <DailyBalancesPage refreshKey={refreshKey} />
+              </RoleGate>
+            }
+          />
+          <Route
+            path="/payroll"
+            element={
+              <RoleGate allowed={["owner", "admin", "ops"]}>
+                <PayrollPage refreshKey={refreshKey} />
+              </RoleGate>
+            }
+          />
+          <Route
+            path="/ledgers"
+            element={<Navigate to="/payroll?tab=ledgers" replace />}
+          />
+          <Route
+            path="/dispatch"
+            element={
+              <RoleGate allowed={["owner", "admin", "ops", "dispatcher"]}>
+                <DispatchPage refreshKey={refreshKey} />
+              </RoleGate>
+            }
+          />
+          <Route
+            path="/dispatch-efficiency"
+            element={<Navigate to="/dispatch?tab=efficiency" replace />}
+          />
+          <Route
+            path="/dispatch-payroll"
+            element={<Navigate to="/dispatch?tab=payroll" replace />}
+          />
+          <Route
+            path="/my-payslips"
+            element={
+              <RoleGate allowed={["driver", "owner", "admin", "ops"]}>
+                <MyPayslipsPage refreshKey={refreshKey} />
+              </RoleGate>
+            }
+          />
+          <Route
+            path="/system"
+            element={
+              <RoleGate allowed={["owner", "admin"]}>
+                <SystemHealthPage onGlobalRefresh={() => setRefreshKey((k) => k + 1)} />
+              </RoleGate>
+            }
+          />
+          <Route path="*" element={<Navigate to={isDriver ? "/my-payslips" : "/"} replace />} />
+        </Routes>
+      </ErrorBoundary>
     </AppShell>
   );
 }
@@ -191,11 +198,13 @@ export function App() {
         <AuthProvider>
           <DriverDrawerProvider>
             <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-              <AuthenticatedPortal
-                inviteAccessToken={inviteInfo?.token ?? null}
-                inviteMode={inviteInfo?.mode ?? "invite"}
-                onClearInviteToken={() => setInviteInfo(null)}
-              />
+              <ErrorBoundary>
+                <AuthenticatedPortal
+                  inviteAccessToken={inviteInfo?.token ?? null}
+                  inviteMode={inviteInfo?.mode ?? "invite"}
+                  onClearInviteToken={() => setInviteInfo(null)}
+                />
+              </ErrorBoundary>
             </HashRouter>
           </DriverDrawerProvider>
         </AuthProvider>

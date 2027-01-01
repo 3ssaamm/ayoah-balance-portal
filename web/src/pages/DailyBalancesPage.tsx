@@ -17,6 +17,7 @@ import {
   formatNumber
 } from "../utils/format";
 import { toUserFriendlyError } from "../utils/errorMessages";
+import { dedupeSelectOptions } from "../utils/selectOptions";
 
 interface DailyGroup {
   isoDate: string;
@@ -221,7 +222,9 @@ export function DailyBalancesPage({ refreshKey }: { refreshKey: number }) {
               onChange={(val) => {
                 if (val) setSelectedMonth(val);
               }}
-              data={data.availableMonths.map((m) => ({ value: m.monthKey, label: m.label }))}
+              data={dedupeSelectOptions(
+                data.availableMonths.map((m) => ({ value: m.monthKey, label: m.label }))
+              )}
             />
 
             <Select
@@ -232,10 +235,10 @@ export function DailyBalancesPage({ refreshKey }: { refreshKey: number }) {
               w={175}
               value={selectedDriver}
               onChange={(val) => setSelectedDriver(val || "ALL")}
-              data={[
+              data={dedupeSelectOptions([
                 { value: "ALL", label: `All Drivers (${data.drivers.length})` },
                 ...data.drivers.map((d) => ({ value: d, label: d }))
-              ]}
+              ])}
             />
           </Group>
         }

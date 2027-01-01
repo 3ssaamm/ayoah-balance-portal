@@ -11,6 +11,7 @@ import { ErrorBanner } from "../components/ui/ErrorBanner";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { EmptyState } from "../components/ui/EmptyState";
 import { toUserFriendlyError } from "../utils/errorMessages";
+import { dedupeSelectOptions } from "../utils/selectOptions";
 
 const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 const formatEgp = (n: number) =>
@@ -208,7 +209,9 @@ export function DispatchPayrollPage({ refreshKey }: { refreshKey: number }) {
               onChange={(val) => {
                 if (val) setSelectedKey(val);
               }}
-              data={(data?.periods || []).map((p) => ({ value: p.periodKey, label: p.label }))}
+              data={dedupeSelectOptions(
+                (data?.periods || []).map((p) => ({ value: p.periodKey, label: p.label }))
+              )}
             />
           ) : undefined
         }

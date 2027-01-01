@@ -1,5 +1,6 @@
 import type {
   AuthUser,
+  DailyBalanceMonthMeta,
   DailyBalanceMonthResponse,
   DispatchEfficiencyMonth,
   DispatchPayrollPeriod,
@@ -87,6 +88,39 @@ function parseTimestampMs(iso?: string | null): number {
   if (!iso) return 0;
   const ms = Date.parse(String(iso));
   return Number.isNaN(ms) ? 0 : ms;
+}
+
+export function dedupeAvailableMonths(months: DailyBalanceMonthMeta[] | undefined): DailyBalanceMonthMeta[] {
+  const byKey = new Map<string, DailyBalanceMonthMeta>();
+  for (const m of months || []) {
+    const key = String(m?.monthKey || "").trim();
+    if (!key) continue;
+    const prev = byKey.get(key);
+    if (!prev || parseTimestampMs(m.modifiedTime) >= parseTimestampMs(prev.modifiedTime)) {
+      byKey.set(key, {
+        monthKey: key,
+        label: String(m.label || key),
+        year: Number(m.year || 0),
+        month: Number(m.month || 0),
+        fileName: String(m.fileName || ""),
+        modifiedTime: String(m.modifiedTime || "")
+      });
+    }
+  }
+  return Array.from(byKey.values()).sort((a, b) => b.monthKey.localeCompare(a.monthKey));
+}
+
+function dedupeAvailableWeeks(weeks: WeeklyPayrollMeta[] | undefined): WeeklyPayrollMeta[] {
+  const byKey = new Map<string, WeeklyPayrollMeta>();
+  for (const w of weeks || []) {
+    const key = String(w?.weekKey || "").trim();
+    if (!key) continue;
+    const prev = byKey.get(key);
+    if (!prev || parseTimestampMs(w.modifiedTime) >= parseTimestampMs(prev.modifiedTime)) {
+      byKey.set(key, w);
+    }
+  }
+  return Array.from(byKey.values());
 }
 
 function formatMonthShortLabel(monthKey: string, year: number, monthOneBased: number): string {
@@ -2347,11 +2381,18 @@ export async function handleSupabaseAction(
     const query = monthKey
       ? `month_key=eq.${encodeURIComponent(monthKey)}&select=payload,synced_at&limit=1`
       : `select=payload,synced_at&order=year.desc,month.desc&limit=1`;
-    const [res, syncedAt] = await Promise.all([
+    const [res, monthsListRes, syncedAt] = await Promise.all([
       fetchImpl(`${base}/rest/v1/portal_daily_months?${query}`, {
         method: "GET",
         headers: supabaseHeaders(env, bearerToken)
       }),
+      fetchImpl(
+        `${base}/rest/v1/portal_daily_months?select=month_key,label,year,month,modified_time&order=year.desc,month.desc&limit=120`,
+        {
+          method: "GET",
+          headers: supabaseHeaders(env, bearerToken)
+        }
+      ),
       fetchSyncStatus(fetchImpl, env, bearerToken)
     ]);
     if (!res.ok) {
@@ -2369,7 +2410,42 @@ export async function handleSupabaseAction(
         corsHeaders
       );
     }
-    return jsonReply(200, gatewayEnvelope(true, rows[0].payload, undefined, syncedAt || rows[0].synced_at || null), corsHeaders);
+
+    let availableMonths = dedupeAvailableMonths(rows[0].payload.availableMonths);
+    if (monthsListRes.ok) {
+      const metaRows = (await monthsListRes.json()) as Array<{
+        month_key?: string;
+        label?: string;
+        year?: number;
+        month?: number;
+        modified_time?: string | null;
+      }>;
+      if (Array.isArray(metaRows) && metaRows.length > 0) {
+        const liveMonths = dedupeAvailableMonths(
+          metaRows.map((m) => ({
+            monthKey: String(m.month_key || ""),
+            label: String(m.label || m.month_key || ""),
+            year: Number(m.year || 0),
+            month: Number(m.month || 0),
+            fileName: "",
+            modifiedTime: String(m.modified_time || "")
+          }))
+        );
+        if (liveMonths.length > 0) {
+          availableMonths = liveMonths;
+        }
+      }
+    }
+
+    const dedupedDrivers = Array.from(
+      new Set((rows[0].payload.drivers || []).map((d) => String(d || "").trim()).filter(Boolean))
+    );
+    const data: DailyBalanceMonthResponse = {
+      ...rows[0].payload,
+      availableMonths,
+      drivers: dedupedDrivers
+    };
+    return jsonReply(200, gatewayEnvelope(true, data, undefined, syncedAt || rows[0].synced_at || null), corsHeaders);
   }
 
   if (action === "payrollWeek") {
@@ -2433,11 +2509,12 @@ export async function handleSupabaseAction(
     const ledgerRows = ledgersRes.ok
       ? ((await ledgersRes.json()) as Array<{ payload: LoansAndPromosResponse }>)
       : [];
+    const baseAvailableWeeks = dedupeAvailableWeeks(basePayload.availableWeeks);
     const liveWeeks = buildLiveEstimateWeeks(
       latestFinalEnd,
       monthlyDocs,
       ledgerRows[0]?.payload || null,
-      basePayload.availableWeeks || []
+      baseAvailableWeeks
     );
 
     if (isLiveReq) {
@@ -2449,12 +2526,16 @@ export async function handleSupabaseAction(
           corsHeaders
         );
       }
-      return jsonReply(200, gatewayEnvelope(true, matchedLive, undefined, syncedAt || rows[0].synced_at || null), corsHeaders);
+      const dedupedLive = {
+        ...matchedLive,
+        availableWeeks: dedupeAvailableWeeks(matchedLive.availableWeeks)
+      };
+      return jsonReply(200, gatewayEnvelope(true, dedupedLive, undefined, syncedAt || rows[0].synced_at || null), corsHeaders);
     }
 
     const enriched: WeeklyPayrollResponse = liveWeeks.length
-      ? { ...basePayload, availableWeeks: liveWeeks[0].availableWeeks }
-      : basePayload;
+      ? { ...basePayload, availableWeeks: dedupeAvailableWeeks(liveWeeks[0].availableWeeks) }
+      : { ...basePayload, availableWeeks: baseAvailableWeeks };
     return jsonReply(200, gatewayEnvelope(true, enriched, undefined, syncedAt || rows[0].synced_at || null), corsHeaders);
   }
 

@@ -16,6 +16,7 @@ import { PrintablePayslipModal } from "../components/payroll/PrintablePayslipMod
 import { LedgersPage } from "./LedgersPage";
 import { extractWeekSortDate, formatCurrency, formatPercent, formatWeekDisplayLabel, getWeekMonthBucket } from "../utils/format";
 import { toUserFriendlyError } from "../utils/errorMessages";
+import { dedupeSelectOptions } from "../utils/selectOptions";
 
 type PayrollSubTab = "settings" | "advances" | "ledgers";
 
@@ -395,7 +396,9 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
                       setSelectedWeek(chosenGroup.weeks[0].weekKey);
                     }
                   }}
-                  data={monthGroups.map((g) => ({ value: g.monthKey, label: g.monthLabel }))}
+                  data={dedupeSelectOptions(
+                    monthGroups.map((g) => ({ value: g.monthKey, label: g.monthLabel }))
+                  )}
                 />
               )}
 
@@ -424,10 +427,12 @@ export function PayrollPage({ refreshKey }: { refreshKey: number }) {
                 onChange={(val) => {
                   if (val) setSelectedWeek(val);
                 }}
-                data={weeksInSelectedMonth.map((w) => ({
-                  value: w.weekKey,
-                  label: formatWeekDisplayLabel(w)
-                }))}
+                data={dedupeSelectOptions(
+                  weeksInSelectedMonth.map((w) => ({
+                    value: w.weekKey,
+                    label: formatWeekDisplayLabel(w)
+                  }))
+                )}
               />
 
               <ActionIcon

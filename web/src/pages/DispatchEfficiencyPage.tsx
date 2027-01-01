@@ -22,6 +22,7 @@ import { StatusBadge } from "../components/ui/StatusBadge";
 import { EmptyState } from "../components/ui/EmptyState";
 import { formatCurrency, formatNumber } from "../utils/format";
 import { toUserFriendlyError } from "../utils/errorMessages";
+import { dedupeSelectOptions } from "../utils/selectOptions";
 
 export function DispatchEfficiencyPage({ refreshKey }: { refreshKey: number }) {
   const { token } = useAuth();
@@ -109,7 +110,9 @@ export function DispatchEfficiencyPage({ refreshKey }: { refreshKey: number }) {
               onChange={(val) => {
                 if (val) setSelectedMonthKey(val);
               }}
-              data={data.availableMonths.map((mo) => ({ value: mo.monthKey, label: mo.label }))}
+              data={dedupeSelectOptions(
+                data.availableMonths.map((mo) => ({ value: mo.monthKey, label: mo.label }))
+              )}
             />
           </Group>
         }

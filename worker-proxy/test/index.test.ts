@@ -760,4 +760,73 @@ describe("Cloudflare Worker Proxy", () => {
     expect(syncJson.error.message).not.toContain("portal_daily_months");
     expect(syncJson.error.message).toContain("Your existing data is safe");
   });
+
+  it("dailyBalance returns fresh deduplicated availableMonths and drivers even when stored payload has duplicates", async () => {
+    const sbEnv: WorkerEnv = {
+      ...ENV,
+      SUPABASE_URL: "https://proj.supabase.co",
+      SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test"
+    };
+    const ownerJwt = "header." + btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })) + ".sig";
+
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("/auth/v1/user")) {
+        return new Response(
+          JSON.stringify({ id: "u1", email: "owner@ayoahgo.com", app_metadata: { role: "owner", display_name: "Owner" } }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("portal_sync_status")) {
+        return new Response(JSON.stringify([{ last_synced_at: "2027-01-01T18:50:52Z" }]), { status: 200 });
+      }
+      if (url.includes("select=month_key,label,year,month,modified_time")) {
+        return new Response(
+          JSON.stringify([
+            { month_key: "2027-01", label: "January 2027", year: 2027, month: 1, modified_time: "2026-12-31T19:25:21Z" },
+            { month_key: "2026-12", label: "December 2026", year: 2026, month: 12, modified_time: "2027-01-01T18:16:35Z" },
+            { month_key: "2026-12", label: "December 2026", year: 2026, month: 12, modified_time: "2026-12-26T11:34:32Z" }
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes("portal_daily_months")) {
+        return new Response(
+          JSON.stringify([
+            {
+              synced_at: "2026-12-31T19:31:00Z",
+              payload: {
+                month: { monthKey: "2027-01", label: "January 2027", year: 2027, month: 1, fileName: "Jan", modifiedTime: "2026-12-31T19:25:21Z" },
+                availableMonths: [
+                  { monthKey: "2027-01", label: "January 2027", year: 2027, month: 1, fileName: "Jan", modifiedTime: "2026-12-31T19:25:21Z" },
+                  { monthKey: "2026-12", label: "December 2026", year: 2026, month: 12, fileName: "Dec1", modifiedTime: "2027-01-01T18:16:35Z" },
+                  { monthKey: "2026-12", label: "December 2026", year: 2026, month: 12, fileName: "Dec2", modifiedTime: "2026-12-26T11:34:32Z" }
+                ],
+                drivers: ["Driver A", "Driver A", "Driver B"],
+                rows: [],
+                driverSummaries: [],
+                totals: { grossFare: 0, hours: 0, trips: 0, cash: 0, tolls: 0, creditDebit: 0, balance: 0, fleetCommission: 0, anomalyCount: 0 }
+              }
+            }
+          ]),
+          { status: 200 }
+        );
+      }
+      return new Response("[]", { status: 200 });
+    };
+
+    const res = await handleWorkerRequest(
+      new Request("https://proxy.example.com/", {
+        method: "POST",
+        headers: { Origin: "http://localhost:5173", Authorization: `Bearer ${ownerJwt}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "dailyBalance", payload: {} })
+      }),
+      sbEnv,
+      { fetchFn: mockFetch }
+    );
+    const json = (await res.json()) as { ok: boolean; data: DailyBalanceMonthResponse };
+    expect(json.ok).toBe(true);
+    expect(json.data.availableMonths.map((m) => m.monthKey)).toEqual(["2027-01", "2026-12"]);
+    expect(json.data.drivers).toEqual(["Driver A", "Driver B"]);
+  });
 });
